@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="MarvimAssistant.csproj" />
+  <Project Path="../MarvimAssistant.Tests/MarvimAssistant.Tests.csproj" />
+</Solution>
