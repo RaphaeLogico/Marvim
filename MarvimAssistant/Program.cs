@@ -15,6 +15,16 @@ var envMapping = new Dictionary<string, string?>
 };
 builder.Configuration.AddInMemoryCollection(envMapping.Where(kv => !string.IsNullOrWhiteSpace(kv.Value)));
 
+var failures = StartupConfigurationCheck.Validate(builder.Configuration);
+if (failures.Count > 0)
+{
+    Console.OutputEncoding = System.Text.Encoding.UTF8;
+    Console.Error.WriteLine("Configuração inválida, o Marvim não vai iniciar:");
+    foreach (var failure in failures)
+        Console.Error.WriteLine($"  - {failure}");
+    return 1;
+}
+
 builder.Services.Configure<TelegramOptions>(builder.Configuration.GetSection(TelegramOptions.Section));
 builder.Services.Configure<VaultOptions>(builder.Configuration.GetSection(VaultOptions.Section));
 
@@ -29,3 +39,4 @@ builder.Services.AddSingleton(sp => new TelegramUpdateHandler(
 builder.Services.AddHostedService<TelegramPollingWorker>();
 
 builder.Build().Run();
+return 0;
