@@ -16,10 +16,17 @@ public sealed class TelegramUpdateHandlerTests : IDisposable
     {
         _vault = Path.Combine(Path.GetTempPath(), "marvim-vault-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_vault);
-        _handler = new TelegramUpdateHandler(AllowedUserId, _vault, NullLogger<TelegramUpdateHandler>.Instance);
+        _handler = NewHandler(TimeSpan.Zero);
     }
 
-    public void Dispose() => Directory.Delete(_vault, recursive: true);
+    private TelegramUpdateHandler NewHandler(TimeSpan retryDelay) =>
+        new(AllowedUserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, retryDelay);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_vault))
+            Directory.Delete(_vault, recursive: true);
+    }
 
     private string Inbox => Path.Combine(_vault, "inbox");
 
@@ -326,14 +333,110 @@ public sealed class TelegramUpdateHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Vault_inexistente_nunca_e_criado()
+    public async Task Vault_inexistente_nunca_e_criado_e_responde_erro()
     {
         Directory.Delete(_vault, recursive: true);
 
-        await Record.ExceptionAsync(() => _handler.HandleAsync(TextUpdate("Texto qualquer"), CancellationToken.None));
+        var reply = await _handler.HandleAsync(TextUpdate("Texto qualquer"), CancellationToken.None);
 
+        Assert.Equal("❌ Erro ao salvar nota", reply);
         Assert.False(Directory.Exists(_vault));
-        Directory.CreateDirectory(_vault);
+    }
+
+    [Fact]
+    public async Task Mensagem_ja_gravada_nao_gera_Nota_duplicada_e_confirma_de_novo()
+    {
+        var update = TextUpdate("Comprar leite e pão", messageId: 55);
+        await _handler.HandleAsync(update, CancellationToken.None);
+
+        var reply = await _handler.HandleAsync(update, CancellationToken.None);
+
+        Assert.Equal("✅ Nota criada", reply);
+        Assert.Single(InboxFiles());
+    }
+
+    [Fact]
+    public async Task Duplicata_e_detectada_mesmo_depois_de_reiniciar_o_bot()
+    {
+        await _handler.HandleAsync(TextUpdate("Comprar leite e pão", messageId: 55), CancellationToken.None);
+        var restarted = NewHandler(TimeSpan.Zero);
+
+        var reply = await restarted.HandleAsync(TextUpdate("Comprar leite e pão", messageId: 55), CancellationToken.None);
+
+        Assert.Equal("✅ Nota criada", reply);
+        Assert.Single(InboxFiles());
+    }
+
+    [Fact]
+    public async Task Mensagens_diferentes_com_o_mesmo_texto_continuam_sendo_duas_Notas()
+    {
+        await _handler.HandleAsync(TextUpdate("teste", messageId: 1), CancellationToken.None);
+        await _handler.HandleAsync(TextUpdate("teste", messageId: 2), CancellationToken.None);
+
+        Assert.Equal(2, InboxFiles().Length);
+    }
+
+    [Fact]
+    public async Task Id_que_apenas_contem_o_id_da_mensagem_nao_e_duplicata()
+    {
+        await _handler.HandleAsync(TextUpdate("primeira", messageId: 12), CancellationToken.None);
+
+        var reply = await _handler.HandleAsync(TextUpdate("segunda", messageId: 123), CancellationToken.None);
+
+        Assert.Equal("✅ Nota criada", reply);
+        Assert.Equal(2, InboxFiles().Length);
+    }
+
+    [Fact]
+    public async Task Arquivo_travado_na_Inbox_nao_impede_a_captura()
+    {
+        Directory.CreateDirectory(Inbox);
+        await using var locked = new FileStream(Path.Combine(Inbox, "outra nota.md"), FileMode.Create, FileAccess.Write, FileShare.None);
+
+        var reply = await _handler.HandleAsync(TextUpdate("Comprar leite e pão"), CancellationToken.None);
+
+        Assert.Equal("✅ Nota criada", reply);
+        AssertNoteExists("2026-10-08 1432 - Comprar leite e.md");
+    }
+
+    [Fact]
+    public async Task Falha_definitiva_de_gravacao_responde_erro_sem_lancar_excecao()
+    {
+        // Um arquivo ocupando o lugar da pasta inbox/ impede a gravação de verdade.
+        await File.WriteAllTextAsync(Inbox, "não sou uma pasta");
+
+        var reply = await _handler.HandleAsync(TextUpdate("Comprar leite e pão"), CancellationToken.None);
+
+        Assert.Equal("❌ Erro ao salvar nota", reply);
+    }
+
+    [Fact]
+    public async Task Falha_passageira_de_gravacao_e_superada_pelas_tentativas()
+    {
+        var handler = NewHandler(TimeSpan.FromMilliseconds(400));
+        await File.WriteAllTextAsync(Inbox, "não sou uma pasta");
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(150);
+            File.Delete(Inbox);
+        });
+
+        var reply = await handler.HandleAsync(TextUpdate("Comprar leite e pão"), CancellationToken.None);
+
+        Assert.Equal("✅ Nota criada", reply);
+        AssertNoteExists("2026-10-08 1432 - Comprar leite e.md");
+    }
+
+    [Fact]
+    public async Task Gravacao_interrompida_nao_deixa_arquivo_parcial_na_Inbox()
+    {
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => _handler.HandleAsync(TextUpdate("Comprar leite e pão"), cancelled.Token));
+
+        Assert.Empty(InboxFiles());
     }
 
     [Fact]
