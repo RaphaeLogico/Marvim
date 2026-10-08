@@ -15,3 +15,15 @@ _Avoid_: caixa de entrada, entrada, pendentes
 **Nota**:
 Um arquivo Markdown na Inbox criado a partir de exatamente uma mensagem de texto do usuário no Telegram.
 _Avoid_: captura, entrada, registro, item
+
+**Categoria**:
+O assunto ao qual uma Nota pertence (por exemplo Finanças, Trabalho, Família). Uma Nota pode ter várias Categorias ou nenhuma, e qualquer assunto novo pode virar Categoria.
+_Avoid_: tag, hashtag, assunto, rótulo, label
+
+**Hub**:
+A nota do Vault que representa uma Categoria e reúne, pelos links, todas as Notas daquela Categoria.
+_Avoid_: índice, MOC, nota-mãe, nota de categoria
+
+**Apelido**:
+O nome definido pelo usuário para o Hub de uma Categoria quando o nome digitado não serve (por exemplo `financas` → Finanças).
+_Avoid_: alias, mapeamento, sinônimo
