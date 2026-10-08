@@ -18,7 +18,11 @@ _Avoid_: captura, entrada, registro, item
 
 **Categoria**:
 O assunto ao qual uma Nota pertence (por exemplo Finanças, Trabalho, Família). Uma Nota pode ter várias Categorias ou nenhuma, e qualquer assunto novo pode virar Categoria.
-_Avoid_: tag, hashtag, assunto, rótulo, label
+_Avoid_: tag, assunto, rótulo, label
+
+**Hashtag**:
+A marcação `#assunto` escrita numa mensagem para indicar uma Categoria da Nota. É só a sintaxe de entrada; o conceito é a Categoria.
+_Avoid_: tag, etiqueta
 
 **Hub**:
 A nota do Vault que representa uma Categoria e reúne, pelos links, todas as Notas daquela Categoria.

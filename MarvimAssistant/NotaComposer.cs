@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 
 namespace MarvimAssistant;
 
@@ -14,6 +15,9 @@ public static class NotaComposer
     /// <summary>Caracteres inválidos no Windows ou que quebram wikilinks no Obsidian.</summary>
     private const string ForbiddenTitleChars = "\\/:*?\"<>|#^[]";
 
+    private static readonly HashSet<string> YamlReservedWords =
+        new(["true", "false", "null", "yes", "no", "on", "off", "y", "n", "nan", "inf"], StringComparer.Ordinal);
+
     private static readonly TimeZoneInfo Lisbon = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
 
     public static Nota Compose(int messageId, DateTime utcDate, string text)
@@ -22,14 +26,20 @@ public static class NotaComposer
         var title = TitleFrom(text);
         var datePrefix = $"{created:yyyy-MM-dd HHmm}";
         var fileStem = title.Length > 0 ? $"{datePrefix} - {title}" : datePrefix;
+        var hashtags = Hashtag.ExtractAll(text);
 
-        return new Nota(messageId, fileStem, Render(messageId, created, text));
+        return new Nota(messageId, fileStem, Render(messageId, created, hashtags, text), hashtags.Select(h => h.HubName).ToList());
     }
 
-    /// <summary>As três primeiras palavras do texto, separadas por qualquer espaço em branco, sem caracteres proibidos.</summary>
+    /// <summary>
+    /// As três primeiras palavras do texto que não são hashtags, separadas por qualquer espaço em branco,
+    /// sem caracteres proibidos.
+    /// </summary>
     private static string TitleFrom(string text)
     {
-        var words = text.Split((char[]?)null, TitleWordCount + 1, StringSplitOptions.RemoveEmptyEntries).Take(TitleWordCount);
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Where(word => !Hashtag.TryParse(word, out _))
+            .Take(TitleWordCount);
         var sanitized = words.Select(StripForbiddenChars).Where(word => word.Length > 0);
         return Truncate(string.Join(' ', sanitized));
     }
@@ -47,14 +57,29 @@ public static class NotaComposer
         return title[..length].TrimEnd();
     }
 
+    /// <summary>
+    /// A tag como item de uma lista YAML. Fica entre aspas quando o YAML a leria como outra coisa que não texto:
+    /// <c>true</c>, <c>null</c>, <c>yes</c>… viram booleano ou nulo, e começar por dígito ou <c>-</c> pode virar número (<c>1e3</c>, <c>0x1f</c>).
+    /// </summary>
+    private static string YamlTag(string key) =>
+        YamlReservedWords.Contains(key) || char.IsDigit(key[0]) || key[0] == '-' ? $"\"{key}\"" : key;
+
     private static DateTimeOffset ToLisbon(DateTime utc) =>
         TimeZoneInfo.ConvertTime(new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)), Lisbon);
 
-    private static string Render(int messageId, DateTimeOffset created, string text) =>
-        "---\n" +
-        $"created: {created.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture)}\n" +
-        "source: telegram\n" +
-        $"{Nota.MessageIdLine(messageId)}\n" +
-        "---\n\n" +
-        text;
+    private static string Render(int messageId, DateTimeOffset created, IReadOnlyList<Hashtag> hashtags, string text)
+    {
+        var frontmatter = new StringBuilder("---\n")
+            .Append($"created: {created.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture)}\n")
+            .Append("source: telegram\n")
+            .Append($"{Nota.MessageIdLine(messageId)}\n");
+
+        if (hashtags.Count > 0)
+        {
+            frontmatter.Append($"tags: [{string.Join(", ", hashtags.Select(h => YamlTag(h.Key)))}]\n");
+            frontmatter.Append($"categorias: [{string.Join(", ", hashtags.Select(h => $"\"[[{h.HubName}]]\""))}]\n");
+        }
+
+        return frontmatter.Append("---\n\n").Append(text).ToString();
+    }
 }

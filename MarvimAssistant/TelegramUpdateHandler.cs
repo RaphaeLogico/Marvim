@@ -47,8 +47,11 @@ public sealed class TelegramUpdateHandler(
 
         var nota = NotaComposer.Compose(message.Id, message.Date, text);
         var saved = await _inbox.SaveAsync(nota, ct);
-        return saved ? NoteCreatedReply : SaveFailedReply;
+        return saved ? ReplyForSavedNota(nota) : SaveFailedReply;
     }
+
+    private static string ReplyForSavedNota(Nota nota) =>
+        nota.Categorias.Count == 0 ? NoteCreatedReply : $"{NoteCreatedReply} · {string.Join(", ", nota.Categorias)}";
 
     /// <summary>Resposta a um comando do Telegram ("/start", "/start@bot"…); comandos nunca viram Nota.</summary>
     private static string ReplyToCommand(string text)

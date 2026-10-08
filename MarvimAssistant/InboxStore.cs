@@ -10,7 +10,7 @@ namespace MarvimAssistant;
 public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retryDelay = null)
 {
     private const int MaxSaveAttempts = 3;
-    private const int FrontmatterLineCount = 5;
+    private const string FrontmatterDelimiter = "---";
     private const string InboxFolder = "inbox";
     private static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromMilliseconds(500);
 
@@ -66,12 +66,41 @@ public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retry
         {
             try
             {
-                if (File.ReadLines(file).Take(FrontmatterLineCount).Contains(marker))
+                if (FrontmatterContains(file, marker))
                     return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Arquivo em uso ou sem permissão: um arquivo ilegível não deve impedir a captura.
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Diz se o bloco de frontmatter do arquivo (do <c>---</c> inicial ao <c>---</c> final) tem a linha dada.
+    /// Lê o bloco inteiro, e não um número fixo de linhas, porque o usuário pode acrescentar ou reordenar propriedades.
+    /// </summary>
+    private static bool FrontmatterContains(string file, string line)
+    {
+        var insideFrontmatter = false;
+        foreach (var current in File.ReadLines(file))
+        {
+            if (!insideFrontmatter)
+            {
+                if (current != FrontmatterDelimiter)
+                    return false;
+
+                insideFrontmatter = true;
+            }
+            else if (current == FrontmatterDelimiter)
+            {
+                return false;
+            }
+            else if (current == line)
+            {
+                return true;
             }
         }
 

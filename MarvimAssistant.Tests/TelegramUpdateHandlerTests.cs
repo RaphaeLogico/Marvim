@@ -5,7 +5,7 @@ using Telegram.Bot.Types.Enums;
 
 namespace MarvimAssistant.Tests;
 
-public sealed class TelegramUpdateHandlerTests : IDisposable
+public sealed partial class TelegramUpdateHandlerTests : IDisposable
 {
     private const long AllowedUserId = 42;
 
