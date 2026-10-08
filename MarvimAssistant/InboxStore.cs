@@ -1,4 +1,3 @@
-using System.Text;
 using Microsoft.Extensions.Logging;
 
 namespace MarvimAssistant;
@@ -11,10 +10,7 @@ public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retry
 {
     private const int MaxSaveAttempts = 3;
     private const string FrontmatterDelimiter = "---";
-    private const string InboxFolder = "inbox";
     private static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromMilliseconds(500);
-
-    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
     /// <summary>
     /// Tenta gravar a Nota até <see cref="MaxSaveAttempts"/> vezes. Devolve false se todas falharem,
@@ -51,7 +47,7 @@ public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retry
         if (!Directory.Exists(vaultPath))
             throw new DirectoryNotFoundException($"Vault não encontrado: {vaultPath}");
 
-        var inbox = Directory.CreateDirectory(Path.Combine(vaultPath, InboxFolder));
+        var inbox = Directory.CreateDirectory(Path.Combine(vaultPath, VaultFiles.InboxFolder));
         if (AlreadySaved(inbox.FullName, nota.MessageId))
             return;
 
@@ -128,7 +124,7 @@ public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retry
             {
                 await using (stream)
                 {
-                    await using var writer = new StreamWriter(stream, Utf8NoBom);
+                    await using var writer = new StreamWriter(stream, VaultFiles.Utf8NoBom);
                     await writer.WriteAsync(content.AsMemory(), ct);
                 }
 
@@ -136,21 +132,9 @@ public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retry
             }
             catch
             {
-                DeleteQuietly(path); // Não deixa um arquivo parcial que a próxima tentativa tomaria por colisão.
+                VaultFiles.DeleteQuietly(path); // Não deixa um arquivo parcial que a próxima tentativa tomaria por colisão.
                 throw;
             }
-        }
-    }
-
-    private static void DeleteQuietly(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Melhor esforço: o erro original é o que importa.
         }
     }
 }

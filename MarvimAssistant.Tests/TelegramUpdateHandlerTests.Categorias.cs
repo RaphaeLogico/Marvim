@@ -12,7 +12,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate(text), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Financas", reply);
+        Assert.Equal("✅ Nota criada · Financas · novo Hub: Financas", reply);
         var path = AssertNoteExists("2026-10-08 1432 - Pagar conta de.md");
         Assert.Equal(
             "---\ncreated: 2026-10-08T14:32:05+01:00\nsource: telegram\ntelegram_message_id: 1234\n" +
@@ -33,7 +33,7 @@ public sealed partial class TelegramUpdateHandlerTests
     {
         var reply = await _handler.HandleAsync(TextUpdate("#financas #trabalho"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Financas, Trabalho", reply);
+        Assert.Equal("✅ Nota criada · Financas, Trabalho · novo Hub: Financas, Trabalho", reply);
         var path = AssertNoteExists("2026-10-08 1432.md");
         Assert.Contains("tags: [financas, trabalho]\n", await File.ReadAllTextAsync(path));
     }
@@ -44,7 +44,7 @@ public sealed partial class TelegramUpdateHandlerTests
         var reply = await _handler.HandleAsync(
             TextUpdate("#Finanças e depois #trabalho, #financas de novo e #FINANCAS"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Finanças, Trabalho", reply);
+        Assert.Equal("✅ Nota criada · Finanças, Trabalho · novo Hub: Finanças, Trabalho", reply);
         var path = Assert.Single(Directory.GetFiles(Inbox));
         var content = await File.ReadAllTextAsync(path);
         Assert.Contains("tags: [financas, trabalho]\n", content);
@@ -80,7 +80,7 @@ public sealed partial class TelegramUpdateHandlerTests
     {
         var reply = await _handler.HandleAsync(TextUpdate(text), CancellationToken.None);
 
-        Assert.Equal($"✅ Nota criada · {hubName}", reply);
+        Assert.Equal($"✅ Nota criada · {hubName} · novo Hub: {hubName}", reply);
         var content = await File.ReadAllTextAsync(Assert.Single(Directory.GetFiles(Inbox)));
         Assert.Contains($"tags: [{key}]\n", content);
         Assert.Contains($"categorias: [\"[[{hubName}]]\"]\n", content);
@@ -116,7 +116,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("Pagar conta de luz #financas", messageId: 77), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Financas", reply);
+        Assert.Equal("✅ Nota criada · Financas · novo Hub: Financas", reply);
         Assert.Single(InboxFiles());
     }
 

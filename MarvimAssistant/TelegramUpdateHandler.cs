@@ -19,6 +19,7 @@ public sealed class TelegramUpdateHandler(
     private const string SaveFailedReply = "❌ Erro ao salvar nota";
 
     private readonly InboxStore _inbox = new(vaultPath, logger, retryDelay);
+    private readonly HubStore _hubs = new(vaultPath, logger);
 
     /// <remarks>
     /// Não lança por falhas de gravação: elas viram a resposta de erro. A única exceção deliberada é
@@ -46,12 +47,18 @@ public sealed class TelegramUpdateHandler(
             return ReplyToCommand(text);
 
         var nota = NotaComposer.Compose(message.Id, message.Date, text);
-        var saved = await _inbox.SaveAsync(nota, ct);
-        return saved ? ReplyForSavedNota(nota) : SaveFailedReply;
+        if (!await _inbox.SaveAsync(nota, ct))
+            return SaveFailedReply;
+
+        var newHubs = _hubs.EnsureExist(nota.Categorias);
+        return ReplyForSavedNota(nota, newHubs);
     }
 
-    private static string ReplyForSavedNota(Nota nota) =>
-        nota.Categorias.Count == 0 ? NoteCreatedReply : $"{NoteCreatedReply} · {string.Join(", ", nota.Categorias)}";
+    private static string ReplyForSavedNota(Nota nota, IReadOnlyList<string> newHubs)
+    {
+        var reply = nota.Categorias.Count == 0 ? NoteCreatedReply : $"{NoteCreatedReply} · {string.Join(", ", nota.Categorias)}";
+        return newHubs.Count == 0 ? reply : $"{reply} · novo Hub: {string.Join(", ", newHubs)}";
+    }
 
     /// <summary>Resposta a um comando do Telegram ("/start", "/start@bot"…); comandos nunca viram Nota.</summary>
     private static string ReplyToCommand(string text)
