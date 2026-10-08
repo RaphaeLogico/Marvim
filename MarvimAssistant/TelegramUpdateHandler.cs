@@ -13,6 +13,10 @@ namespace MarvimAssistant;
 public sealed class TelegramUpdateHandler(long allowedUserId, string vaultPath, ILogger<TelegramUpdateHandler> logger)
 {
     private const int TitleWordCount = 3;
+    private const int MaxTitleLength = 60;
+
+    /// <summary>Caracteres inválidos no Windows ou que quebram wikilinks no Obsidian.</summary>
+    private const string ForbiddenTitleChars = "\\/:*?\"<>|#^[]";
 
     private static readonly TimeZoneInfo Lisbon = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
@@ -33,20 +37,59 @@ public sealed class TelegramUpdateHandler(long allowedUserId, string vaultPath, 
 
         var created = ToLisbon(message.Date);
         var title = TitleFrom(text);
-        var fileName = $"{created:yyyy-MM-dd HHmm} - {title}.md";
+        var datePrefix = $"{created:yyyy-MM-dd HHmm}";
+        var fileStem = title.Length > 0 ? $"{datePrefix} - {title}" : datePrefix;
 
         if (!Directory.Exists(vaultPath))
             throw new DirectoryNotFoundException($"Vault não encontrado: {vaultPath}");
 
         var inbox = Directory.CreateDirectory(Path.Combine(vaultPath, "inbox"));
-        await File.WriteAllTextAsync(Path.Combine(inbox.FullName, fileName), Render(message.Id, created, text), Utf8NoBom, ct);
+        await WriteNotaAsync(inbox.FullName, fileStem, Render(message.Id, created, text), ct);
 
         return "✅ Nota criada";
     }
 
-    /// <summary>As três primeiras palavras do texto, separadas por qualquer espaço em branco.</summary>
-    private static string TitleFrom(string text) =>
-        string.Join(' ', text.Split((char[]?)null, TitleWordCount + 1, StringSplitOptions.RemoveEmptyEntries).Take(TitleWordCount));
+    /// <summary>Grava a Nota sem nunca sobrescrever outra: se o nome já existe, tenta " (2)", " (3)"…</summary>
+    private static async Task WriteNotaAsync(string directory, string fileStem, string content, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var suffix = attempt == 1 ? "" : $" ({attempt})";
+            var path = Path.Combine(directory, $"{fileStem}{suffix}.md");
+            try
+            {
+                await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+                await using var writer = new StreamWriter(stream, Utf8NoBom);
+                await writer.WriteAsync(content.AsMemory(), ct);
+                return;
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                // Nome já ocupado: tenta o próximo sufixo.
+            }
+        }
+    }
+
+    /// <summary>As três primeiras palavras do texto, separadas por qualquer espaço em branco, sem caracteres proibidos.</summary>
+    private static string TitleFrom(string text)
+    {
+        var words = text.Split((char[]?)null, TitleWordCount + 1, StringSplitOptions.RemoveEmptyEntries).Take(TitleWordCount);
+        var sanitized = words.Select(StripForbiddenChars).Where(word => word.Length > 0);
+        return Truncate(string.Join(' ', sanitized));
+    }
+
+    private static string StripForbiddenChars(string word) =>
+        string.Concat(word.Where(c => !char.IsControl(c) && !ForbiddenTitleChars.Contains(c)));
+
+    /// <summary>Corta em <see cref="MaxTitleLength"/> sem partir um par substituto (emoji) ao meio.</summary>
+    private static string Truncate(string title)
+    {
+        if (title.Length <= MaxTitleLength)
+            return title;
+
+        var length = char.IsHighSurrogate(title[MaxTitleLength - 1]) ? MaxTitleLength - 1 : MaxTitleLength;
+        return title[..length].TrimEnd();
+    }
 
     private static DateTimeOffset ToLisbon(DateTime utc) =>
         TimeZoneInfo.ConvertTime(new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)), Lisbon);
