@@ -15,6 +15,12 @@ public sealed class TelegramUpdateHandler(long allowedUserId, string vaultPath, 
     private const int TitleWordCount = 3;
     private const int MaxTitleLength = 60;
 
+    private const string StartCommand = "/start";
+    private const string NoteCreatedReply = "✅ Nota criada";
+    private const string TextOnlyReply = "Por enquanto só aceito texto";
+    private const string WelcomeReply = "Marvim pronto. Mande um texto para criar uma nota";
+    private const string UnknownCommandReply = "Comando desconhecido";
+
     /// <summary>Caracteres inválidos no Windows ou que quebram wikilinks no Obsidian.</summary>
     private const string ForbiddenTitleChars = "\\/:*?\"<>|#^[]";
 
@@ -32,8 +38,14 @@ public sealed class TelegramUpdateHandler(long allowedUserId, string vaultPath, 
             return null;
         }
 
-        if (message.Chat.Type != ChatType.Private || message.Text is not { } text)
+        if (message.Chat.Type != ChatType.Private)
             return null;
+
+        if (message.Text is not { } text)
+            return TextOnlyReply;
+
+        if (text.StartsWith('/'))
+            return ReplyToCommand(text);
 
         var created = ToLisbon(message.Date);
         var title = TitleFrom(text);
@@ -46,7 +58,14 @@ public sealed class TelegramUpdateHandler(long allowedUserId, string vaultPath, 
         var inbox = Directory.CreateDirectory(Path.Combine(vaultPath, "inbox"));
         await WriteNotaAsync(inbox.FullName, fileStem, Render(message.Id, created, text), ct);
 
-        return "✅ Nota criada";
+        return NoteCreatedReply;
+    }
+
+    /// <summary>Resposta a um comando do Telegram ("/start", "/start@bot"…); comandos nunca viram Nota.</summary>
+    private static string ReplyToCommand(string text)
+    {
+        var command = text.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries)[0].Split('@')[0];
+        return command == StartCommand ? WelcomeReply : UnknownCommandReply;
     }
 
     /// <summary>Grava a Nota sem nunca sobrescrever outra: se o nome já existe, tenta " (2)", " (3)"…</summary>

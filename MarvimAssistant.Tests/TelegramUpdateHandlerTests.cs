@@ -41,6 +41,16 @@ public sealed class TelegramUpdateHandlerTests : IDisposable
             },
         };
 
+    private static Sticker AnySticker() => new() { FileId = "f", FileUniqueId = "u", Width = 1, Height = 1 };
+
+    private static Update NonTextUpdate(Action<Message> configure, long fromUserId = AllowedUserId, ChatType chatType = ChatType.Private)
+    {
+        var update = TextUpdate("", fromUserId, chatType);
+        update.Message!.Text = null;
+        configure(update.Message);
+        return update;
+    }
+
     private string[] InboxFiles() =>
         Directory.Exists(Inbox)
             ? Directory.GetFiles(Inbox).Select(f => Path.GetFileName(f)).ToArray()
@@ -184,6 +194,117 @@ public sealed class TelegramUpdateHandlerTests : IDisposable
 
         AssertNoteExists("2026-10-08 1432.md");
         AssertNoteExists("2026-10-08 1432 (2).md");
+    }
+
+    public static TheoryData<string, Action<Message>> MensagensSemTexto => new()
+    {
+        { "foto", m => m.Photo = [new PhotoSize { FileId = "f", FileUniqueId = "u", Width = 1, Height = 1 }] },
+        { "foto com legenda", m => { m.Photo = [new PhotoSize { FileId = "f", FileUniqueId = "u", Width = 1, Height = 1 }]; m.Caption = "Minha legenda"; } },
+        { "áudio de voz", m => m.Voice = new Voice { FileId = "f", FileUniqueId = "u", Duration = 1 } },
+        { "sticker", m => m.Sticker = AnySticker() },
+        { "arquivo", m => m.Document = new Document { FileId = "f", FileUniqueId = "u" } },
+    };
+
+    [Theory]
+    [MemberData(nameof(MensagensSemTexto))]
+    public async Task Mensagem_sem_texto_responde_que_so_aceita_texto_e_nao_cria_Nota(string _, Action<Message> configure)
+    {
+        var reply = await _handler.HandleAsync(NonTextUpdate(configure), CancellationToken.None);
+
+        Assert.Equal("Por enquanto só aceito texto", reply);
+        Assert.Empty(InboxFiles());
+    }
+
+    [Fact]
+    public async Task Mensagem_sem_texto_de_outro_usuario_e_ignorada_em_silencio()
+    {
+        var update = NonTextUpdate(m => m.Sticker = AnySticker(), fromUserId: 999);
+
+        var reply = await _handler.HandleAsync(update, CancellationToken.None);
+
+        Assert.Null(reply);
+    }
+
+    [Fact]
+    public async Task Mensagem_sem_texto_em_grupo_e_ignorada_em_silencio()
+    {
+        var update = NonTextUpdate(m => m.Sticker = AnySticker(), chatType: ChatType.Group);
+
+        var reply = await _handler.HandleAsync(update, CancellationToken.None);
+
+        Assert.Null(reply);
+    }
+
+    [Fact]
+    public async Task Mensagem_editada_e_ignorada_sem_resposta_e_sem_mudar_a_Inbox()
+    {
+        var original = TextUpdate("Comprar leite e pão", messageId: 10);
+        await _handler.HandleAsync(original, CancellationToken.None);
+        var edited = new Update { Id = 2, EditedMessage = TextUpdate("Comprar leite e ovos", messageId: 10).Message };
+
+        var reply = await _handler.HandleAsync(edited, CancellationToken.None);
+
+        Assert.Null(reply);
+        var path = AssertNoteExists("2026-10-08 1432 - Comprar leite e.md");
+        Assert.EndsWith("\n\nComprar leite e pão", await File.ReadAllTextAsync(path));
+        Assert.Single(InboxFiles());
+    }
+
+    [Fact]
+    public async Task Texto_encaminhado_de_outra_conversa_vira_Nota()
+    {
+        var update = TextUpdate("Mensagem encaminhada importante");
+        update.Message!.ForwardOrigin = new MessageOriginUser
+        {
+            Date = new DateTime(2026, 10, 7, 9, 0, 0, DateTimeKind.Utc),
+            SenderUser = new User { Id = 777, FirstName = "Outra Pessoa" },
+        };
+
+        var reply = await _handler.HandleAsync(update, CancellationToken.None);
+
+        Assert.Equal("✅ Nota criada", reply);
+        AssertNoteExists("2026-10-08 1432 - Mensagem encaminhada importante.md");
+    }
+
+    [Theory]
+    [InlineData("/start")]
+    [InlineData("/start@marvim_bot")]
+    public async Task Start_responde_boas_vindas_e_nao_cria_Nota(string text)
+    {
+        var reply = await _handler.HandleAsync(TextUpdate(text), CancellationToken.None);
+
+        Assert.Equal("Marvim pronto. Mande um texto para criar uma nota", reply);
+        Assert.Empty(InboxFiles());
+    }
+
+    [Theory]
+    [InlineData("/ajuda")]
+    [InlineData("/")]
+    [InlineData("/start123")]
+    [InlineData("/ajuda com argumentos")]
+    public async Task Outro_comando_responde_comando_desconhecido_e_nao_cria_Nota(string text)
+    {
+        var reply = await _handler.HandleAsync(TextUpdate(text), CancellationToken.None);
+
+        Assert.Equal("Comando desconhecido", reply);
+        Assert.Empty(InboxFiles());
+    }
+
+    [Fact]
+    public async Task Barra_no_meio_do_texto_nao_e_comando()
+    {
+        var reply = await _handler.HandleAsync(TextUpdate("ver arquivo /etc/hosts"), CancellationToken.None);
+
+        Assert.Equal("✅ Nota criada", reply);
+        AssertNoteExists("2026-10-08 1432 - ver arquivo etchosts.md");
+    }
+
+    [Fact]
+    public async Task Comando_de_outro_usuario_e_ignorado_em_silencio()
+    {
+        var reply = await _handler.HandleAsync(TextUpdate("/start", fromUserId: 999), CancellationToken.None);
+
+        Assert.Null(reply);
     }
 
     [Fact]
