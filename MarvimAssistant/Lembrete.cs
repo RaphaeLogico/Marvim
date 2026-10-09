@@ -11,7 +11,16 @@ public enum LembreteStatus
 }
 
 /// <summary>Um Lembrete como está gravado no Vault: o <paramref name="Path"/> é o arquivo, que é a fonte da verdade.</summary>
-public sealed record Lembrete(int MessageId, LembreteStatus Status, DateTimeOffset? RemindAt, string Path, string Texto);
+public sealed record Lembrete(
+    int MessageId, LembreteStatus Status, DateTimeOffset? RemindAt, string Path, string Texto,
+    int Tentativas = 0, DateTimeOffset? ProximaTentativa = null)
+{
+    /// <summary>Está na hora de enviar: pendente, com o horário chegado e fora de um recuo por falha anterior.</summary>
+    public bool IsDue(DateTimeOffset now) =>
+        Status == LembreteStatus.Pendente
+        && RemindAt is { } remindAt && remindAt <= now
+        && (ProximaTentativa is not { } next || next <= now);
+}
 
 /// <summary>Como cada <see cref="LembreteStatus"/> aparece no <c>status:</c> do frontmatter.</summary>
 public static class LembreteStatusText

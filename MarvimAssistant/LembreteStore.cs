@@ -22,6 +22,8 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
     private const string StatusKey = "status";
     private const string RemindAtKey = "remind_at";
     private const string MessageIdKey = "telegram_message_id";
+    private const string AttemptsKey = "tentativas";
+    private const string NextAttemptKey = "proxima_tentativa";
 
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -106,7 +108,7 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
             {
                 try
                 {
-                    if (TryRead(file) is { Status: LembreteStatus.Pendente, RemindAt: { } remindAt } lembrete && remindAt <= now)
+                    if (TryRead(file) is { } lembrete && lembrete.IsDue(now))
                         due.Add(lembrete);
                 }
                 catch (Exception ex) when (VaultFiles.IsFileSystemError(ex))
@@ -125,18 +127,14 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
 
     /// <summary>
     /// Relê o Lembrete no disco, logo antes de enviá-lo: devolve o que está no arquivo agora se ele ainda é
-    /// <see cref="LembreteStatus.Pendente"/> e já venceu, ou null se o usuário o cancelou, adiou ou apagou.
+    /// <see cref="LembreteStatus.Pendente"/> e está na hora de tentar, ou null se o usuário o cancelou, adiou ou apagou.
     /// </summary>
     public async Task<Lembrete?> ReloadDueAsync(Lembrete lembrete, DateTimeOffset now, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
         {
-            return File.Exists(lembrete.Path)
-                && TryRead(lembrete.Path) is { Status: LembreteStatus.Pendente, RemindAt: { } remindAt } current
-                && remindAt <= now
-                    ? current
-                    : null;
+            return File.Exists(lembrete.Path) && TryRead(lembrete.Path) is { } current && current.IsDue(now) ? current : null;
         }
         finally
         {
@@ -144,12 +142,30 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
         }
     }
 
+    /// <summary>Marca como <see cref="LembreteStatus.Enviado"/> um Lembrete que acabou de ser enviado. Ver <see cref="ChangeIfPendingAsync"/>.</summary>
+    public Task<bool> MarkSentAsync(Lembrete lembrete, CancellationToken ct) =>
+        ChangeIfPendingAsync(lembrete, new Dictionary<string, string> { [StatusKey] = LembreteStatus.Enviado.ToText() }, ct);
+
+    /// <summary>Marca como <see cref="LembreteStatus.Falhou"/> um Lembrete que o Telegram recusou de vez. Ver <see cref="ChangeIfPendingAsync"/>.</summary>
+    public Task<bool> MarkFailedAsync(Lembrete lembrete, CancellationToken ct) =>
+        ChangeIfPendingAsync(lembrete, new Dictionary<string, string> { [StatusKey] = LembreteStatus.Falhou.ToText() }, ct);
+
     /// <summary>
-    /// Marca como <see cref="LembreteStatus.Enviado"/> um Lembrete que acabou de ser enviado, se no arquivo ele ainda
-    /// está <see cref="LembreteStatus.Pendente"/>. Se o usuário o cancelou enquanto o envio acontecia, o arquivo fica
-    /// como o usuário deixou e o resultado é false.
+    /// Registra uma tentativa de envio que falhou mas pode dar certo depois: o Lembrete continua pendente, com a
+    /// contagem de tentativas e a hora a partir da qual o disparo volta a tentar. Ver <see cref="ChangeIfPendingAsync"/>.
     /// </summary>
-    public async Task<bool> MarkSentAsync(Lembrete lembrete, CancellationToken ct)
+    public Task<bool> RegisterFailureAsync(Lembrete lembrete, int tentativas, DateTimeOffset proximaTentativa, CancellationToken ct) =>
+        ChangeIfPendingAsync(lembrete, new Dictionary<string, string>
+        {
+            [AttemptsKey] = tentativas.ToString(CultureInfo.InvariantCulture),
+            [NextAttemptKey] = FusoLisboa.Iso(FusoLisboa.ToLisbon(proximaTentativa)),
+        }, ct);
+
+    /// <summary>
+    /// Troca propriedades de um Lembrete só se no arquivo ele ainda está <see cref="LembreteStatus.Pendente"/>. Se o
+    /// usuário o cancelou enquanto o envio acontecia, o arquivo fica como o usuário deixou e o resultado é false.
+    /// </summary>
+    private async Task<bool> ChangeIfPendingAsync(Lembrete lembrete, Dictionary<string, string> changes, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
@@ -157,10 +173,7 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
             if (TryRead(lembrete.Path) is not { Status: LembreteStatus.Pendente })
                 return false;
 
-            await RewriteFrontmatterAsync(lembrete.Path, new Dictionary<string, string>
-            {
-                [StatusKey] = LembreteStatus.Enviado.ToText(),
-            }, ct);
+            await RewriteFrontmatterAsync(lembrete.Path, changes, ct);
             return true;
         }
         finally
@@ -236,7 +249,25 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
             remindAt = parsed;
         }
 
-        return new Lembrete(messageId, status, remindAt, file, body);
+        var attempts = 0;
+        if (properties.TryGetValue(AttemptsKey, out var rawAttempts) && rawAttempts.Length > 0
+            && !(int.TryParse(rawAttempts, CultureInfo.InvariantCulture, out attempts) && attempts >= 0))
+        {
+            logger.LogWarning("tentativas ignorada, inválida em {File}: {Attempts}", file, rawAttempts);
+            attempts = 0;
+        }
+
+        // Uma proxima_tentativa ilegível não pode esconder o Lembrete: é ignorada, e ele é tentado já.
+        DateTimeOffset? nextAttempt = null;
+        if (properties.TryGetValue(NextAttemptKey, out var rawNextAttempt) && rawNextAttempt.Length > 0)
+        {
+            if (FusoLisboa.TryParse(rawNextAttempt, out var parsedNextAttempt))
+                nextAttempt = parsedNextAttempt;
+            else
+                logger.LogWarning("proxima_tentativa ignorada, inválida em {File}: {NextAttempt}", file, rawNextAttempt);
+        }
+
+        return new Lembrete(messageId, status, remindAt, file, body, attempts, nextAttempt);
     }
 
     /// <summary>

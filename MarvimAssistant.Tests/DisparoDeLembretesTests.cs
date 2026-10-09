@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
@@ -9,6 +10,7 @@ public sealed class DisparoDeLembretesTests : IDisposable
     private readonly string _vault;
     private readonly FakeTimeProvider _clock = new(DateTimeOffset.Parse("2026-10-08T13:00:00Z", CultureInfo.InvariantCulture)); // 14:00 em Lisboa
     private readonly FakeEnvio _envio = new();
+    private readonly CapturingLogger _log = new();
     private readonly DisparoDeLembretes _disparo;
 
     public DisparoDeLembretesTests()
@@ -16,7 +18,7 @@ public sealed class DisparoDeLembretesTests : IDisposable
         _vault = Path.Combine(Path.GetTempPath(), "marvim-vault-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_vault);
         _disparo = new DisparoDeLembretes(
-            new LembreteStore(_vault, NullLogger.Instance), _envio, _clock, NullLogger<DisparoDeLembretes>.Instance);
+            new LembreteStore(_vault, NullLogger.Instance), _envio, _clock, _log);
     }
 
     public void Dispose()
@@ -27,31 +29,52 @@ public sealed class DisparoDeLembretesTests : IDisposable
 
     private sealed class FakeEnvio : IEnvioDeLembrete
     {
+        /// <summary>Cada tentativa de envio que chegou ao Telegram (inclusive as que ele recusou).</summary>
         public List<(int ReplyTo, string Text)> Sent { get; } = [];
 
-        /// <summary>Roda antes de cada envio: pode lançar (falha do Telegram) ou mexer no Vault (o usuário no Obsidian).</summary>
+        /// <summary>Roda antes de cada envio: pode lançar (falha inesperada) ou mexer no Vault (o usuário no Obsidian).</summary>
         public Action<int>? BeforeSend { get; set; }
 
-        public Task EnviarAsync(int replyToMessageId, string texto, CancellationToken ct)
+        /// <summary>O que o Telegram respondeu; sem isto, o envio dá certo.</summary>
+        public Func<int, ResultadoDoEnvio>? Result { get; set; }
+
+        public Task<ResultadoDoEnvio> EnviarAsync(int replyToMessageId, string texto, CancellationToken ct)
         {
             BeforeSend?.Invoke(replyToMessageId);
             Sent.Add((replyToMessageId, texto));
-            return Task.CompletedTask;
+            return Task.FromResult(Result?.Invoke(replyToMessageId) ?? new ResultadoDoEnvio.Enviado());
         }
+    }
+
+    private sealed class CapturingLogger : ILogger<DisparoDeLembretes>
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception)));
     }
 
     private string LembretesFolder => Path.Combine(_vault, "Lembretes");
 
     /// <summary>Grava um Lembrete à mão, no formato do Marvim, como se o Obsidian o tivesse editado.</summary>
-    private string WriteLembrete(int messageId, string status, string remindAt, string text = "Ligar pro banco", string? fileName = null)
+    private string WriteLembrete(
+        int messageId, string status, string remindAt, string text = "Ligar pro banco", string? fileName = null,
+        int tentativas = 0, string proximaTentativa = "")
     {
         Directory.CreateDirectory(LembretesFolder);
         var path = Path.Combine(LembretesFolder, (fileName ?? $"2026-10-08 1000 - lembrete {messageId}") + ".md");
         File.WriteAllText(path,
             $"---\ncreated: 2026-10-08T10:00:00+01:00\nsource: telegram\ntelegram_message_id: {messageId}\n" +
-            $"status: {status}\nremind_at: {remindAt}\ntentativas: 0\nproxima_tentativa:\n---\n\n{text}");
+            $"status: {status}\nremind_at: {remindAt}\ntentativas: {tentativas}\nproxima_tentativa:{(proximaTentativa.Length > 0 ? " " : "")}{proximaTentativa}\n---\n\n{text}");
         return path;
     }
+
+    private static string Property(string content, string name) =>
+        content.Split('\n').Single(line => line.StartsWith(name + ":")).Split(':', 2)[1].Trim();
 
     private Task Tick() => _disparo.ExecutarAsync(CancellationToken.None);
 
@@ -218,7 +241,7 @@ public sealed class DisparoDeLembretesTests : IDisposable
         await Tick();
 
         _envio.BeforeSend = null;
-        _clock.Advance(TimeSpan.FromSeconds(30));
+        _clock.Advance(TimeSpan.FromMinutes(1)); // o primeiro recuo é de 1 minuto
         await Tick();
 
         Assert.Single(_envio.Sent);
@@ -341,6 +364,162 @@ public sealed class DisparoDeLembretesTests : IDisposable
         await Tick();
 
         Assert.Single(_envio.Sent);
+    }
+
+    private static ResultadoDoEnvio Transient(TimeSpan? retryAfter = null) => new ResultadoDoEnvio.FalhaTransitoria("rede caiu", retryAfter);
+
+    [Fact]
+    public async Task Falha_transitoria_mantem_pendente_conta_a_tentativa_e_agenda_a_proxima_em_1_minuto()
+    {
+        var path = WriteLembrete(1234, "pendente", "2026-10-08T14:00:00+01:00");
+        _envio.Result = _ => Transient();
+
+        await Tick();
+
+        Assert.Equal(
+            "---\ncreated: 2026-10-08T10:00:00+01:00\nsource: telegram\ntelegram_message_id: 1234\n" +
+            "status: pendente\nremind_at: 2026-10-08T14:00:00+01:00\ntentativas: 1\nproxima_tentativa: 2026-10-08T14:01:00+01:00\n---\n\nLigar pro banco",
+            await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
+    public async Task Recuo_dobra_a_cada_falha_ate_o_teto_de_30_minutos_e_nunca_desiste()
+    {
+        var path = WriteLembrete(1234, "pendente", "2026-10-08T14:00:00+01:00");
+        _envio.Result = _ => Transient();
+        // O relógio começa às 14:00 em Lisboa. Cada tentativa acontece na hora da anterior marcada: +1, +2, +4, +8, +16, +30, +30.
+        string[] expectedNext =
+        [
+            "2026-10-08T14:01:00+01:00", "2026-10-08T14:03:00+01:00", "2026-10-08T14:07:00+01:00", "2026-10-08T14:15:00+01:00",
+            "2026-10-08T14:31:00+01:00", "2026-10-08T15:01:00+01:00", "2026-10-08T15:31:00+01:00",
+        ];
+        int[] backoffMinutes = [1, 2, 4, 8, 16, 30, 30];
+
+        for (var i = 0; i < expectedNext.Length; i++)
+        {
+            await Tick();
+
+            var content = await File.ReadAllTextAsync(path);
+            Assert.Equal((i + 1).ToString(), Property(content, "tentativas"));
+            Assert.Equal(expectedNext[i], Property(content, "proxima_tentativa"));
+            Assert.Equal("pendente", Property(content, "status"));
+            _clock.Advance(TimeSpan.FromMinutes(backoffMinutes[i]));
+        }
+
+        Assert.Equal(7, _envio.Sent.Count);
+    }
+
+    [Fact]
+    public async Task Lembrete_em_recuo_e_pulado_ate_a_proxima_tentativa()
+    {
+        WriteLembrete(1234, "pendente", "2026-10-08T14:00:00+01:00");
+        _envio.Result = _ => Transient();
+        await Tick();
+
+        _clock.Advance(TimeSpan.FromSeconds(59));
+        await Tick();
+        Assert.Single(_envio.Sent);
+
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        await Tick();
+        Assert.Equal(2, _envio.Sent.Count);
+    }
+
+    [Theory]
+    [InlineData(300, "2026-10-08T14:05:00+01:00")] // o Telegram pediu 5 minutos: maior que o recuo de 1 minuto
+    [InlineData(10, "2026-10-08T14:01:00+01:00")] // pediu 10 segundos: vale o recuo
+    public async Task Retry_after_do_Telegram_vale_quando_maior_que_o_recuo(int retryAfterSeconds, string expectedNext)
+    {
+        var path = WriteLembrete(1234, "pendente", "2026-10-08T14:00:00+01:00");
+        _envio.Result = _ => Transient(TimeSpan.FromSeconds(retryAfterSeconds));
+
+        await Tick();
+
+        Assert.Equal(expectedNext, Property(await File.ReadAllTextAsync(path), "proxima_tentativa"));
+    }
+
+    [Fact]
+    public async Task Falha_permanente_marca_falhou_registra_erro_e_nao_tenta_de_novo()
+    {
+        var path = WriteLembrete(1234, "pendente", "2026-10-08T14:00:00+01:00");
+        _envio.Result = _ => new ResultadoDoEnvio.FalhaPermanente("403 bot bloqueado pelo usuário");
+
+        await Tick();
+        _clock.Advance(TimeSpan.FromHours(2));
+        await Tick();
+
+        var content = await File.ReadAllTextAsync(path);
+        Assert.Equal("falhou", Property(content, "status"));
+        Assert.Equal("0", Property(content, "tentativas"));
+        Assert.Single(_envio.Sent);
+        Assert.Contains(_log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("1234") && e.Message.Contains("403 bot bloqueado pelo usuário"));
+    }
+
+    [Fact]
+    public async Task Envio_que_da_certo_depois_de_falhas_grava_enviado_e_mantem_o_historico()
+    {
+        var path = WriteLembrete(1234, "pendente", "2026-10-08T14:00:00+01:00");
+        _envio.Result = _ => Transient();
+        await Tick(); // 14:00 falha; próxima 14:01
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await Tick(); // 14:01 falha; próxima 14:03
+        _clock.Advance(TimeSpan.FromMinutes(2));
+        _envio.Result = null;
+
+        await Tick(); // 14:03 dá certo
+
+        Assert.Equal(
+            "---\ncreated: 2026-10-08T10:00:00+01:00\nsource: telegram\ntelegram_message_id: 1234\n" +
+            "status: enviado\nremind_at: 2026-10-08T14:00:00+01:00\ntentativas: 2\nproxima_tentativa: 2026-10-08T14:03:00+01:00\n---\n\nLigar pro banco",
+            await File.ReadAllTextAsync(path));
+        Assert.Equal("⏰ Ligar pro banco · era para qui 08/10 às 14:00", _envio.Sent[2].Text);
+    }
+
+    [Theory]
+    [InlineData("excecao")]
+    [InlineData("timeout")]
+    public async Task Excecao_inesperada_no_envio_conta_como_falha_transitoria(string kind)
+    {
+        var path = WriteLembrete(1234, "pendente", "2026-10-08T14:00:00+01:00");
+        _envio.BeforeSend = _ => throw (kind == "timeout" ? new TaskCanceledException("estourou o tempo") : new InvalidOperationException("inesperado"));
+
+        await Tick();
+
+        var content = await File.ReadAllTextAsync(path);
+        Assert.Equal("pendente", Property(content, "status"));
+        Assert.Equal("1", Property(content, "tentativas"));
+        Assert.Equal("2026-10-08T14:01:00+01:00", Property(content, "proxima_tentativa"));
+    }
+
+    [Fact]
+    public async Task Lembrete_cancelado_enquanto_o_envio_falhava_continua_cancelado_sem_contar_tentativa()
+    {
+        var path = WriteLembrete(1234, "pendente", "2026-10-08T14:00:00+01:00");
+        _envio.Result = _ =>
+        {
+            File.WriteAllText(path, File.ReadAllText(path).Replace("status: pendente", "status: cancelado"));
+            return Transient();
+        };
+
+        await Tick();
+
+        var content = await File.ReadAllTextAsync(path);
+        Assert.Equal("cancelado", Property(content, "status"));
+        Assert.Equal("0", Property(content, "tentativas"));
+    }
+
+    [Theory]
+    [InlineData("2026-10-08T14:30:00+01:00", false)] // adiado à mão para o futuro
+    [InlineData("2026-10-08T13:59:00+01:00", true)] // já passou
+    [InlineData("2026-10-08T14:30", false)] // sem offset é hora de Lisboa, e 14:30 em Lisboa ainda está no futuro
+    [InlineData("na semana que vem", true)] // ilegível: não pode esconder o Lembrete
+    public async Task Proxima_tentativa_editada_a_mao_vale_e_uma_ilegivel_e_ignorada(string proximaTentativa, bool shouldSend)
+    {
+        WriteLembrete(1234, "pendente", "2026-10-08T13:00:00+01:00", tentativas: 3, proximaTentativa: proximaTentativa);
+
+        await Tick();
+
+        Assert.Equal(shouldSend ? 1 : 0, _envio.Sent.Count);
     }
 
     [Fact]
