@@ -16,8 +16,8 @@ public sealed partial class TelegramUpdateHandlerTests
 
     private string SoleLembreteContent() => File.ReadAllText(SoleLembretePath());
 
-    private static string[] ButtonsOf(InlineKeyboardMarkup? keyboard) =>
-        keyboard!.InlineKeyboard.SelectMany(row => row).Select(b => $"{b.Text} → {b.CallbackData}").ToArray();
+    private static string[] ButtonsOf(ReplyMarkup? keyboard) =>
+        ((InlineKeyboardMarkup)keyboard!).InlineKeyboard.SelectMany(row => row).Select(b => $"{b.Text} → {b.CallbackData}").ToArray();
 
     private Task<Resposta> CreateLembrete(string text = "Ligar pro banco", int messageId = 1234) =>
         _handler.HandleAsync(TextUpdate($"/lembrete {text}", messageId: messageId), CancellationToken.None);
@@ -240,7 +240,7 @@ public sealed partial class TelegramUpdateHandlerTests
     {
         var reply = await CreateLembrete(messageId: int.MaxValue);
 
-        var data = reply.Envio!.Teclado!.InlineKeyboard.SelectMany(row => row).Select(b => b.CallbackData!).ToArray();
+        var data = ((InlineKeyboardMarkup)reply.Envio!.Teclado!).InlineKeyboard.SelectMany(row => row).Select(b => b.CallbackData!).ToArray();
         Assert.All(data, d => Assert.True(System.Text.Encoding.UTF8.GetByteCount(d) <= 64, d));
         Assert.Equal(5, data.Length);
     }

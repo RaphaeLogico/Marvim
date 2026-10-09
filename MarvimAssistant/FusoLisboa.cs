@@ -41,6 +41,24 @@ public static class FusoLisboa
         return false;
     }
 
+    /// <summary>
+    /// A hora de parede de Lisboa (data e hora do relógio local) como um instante. Falha se essa hora não existe (a madrugada
+    /// em que o relógio salta para a frente). Se ela acontece duas vezes (o relógio volta), vale a primeira, a do horário de verão.
+    /// </summary>
+    public static bool TryAtWallClock(DateTime wallClock, out DateTimeOffset moment)
+    {
+        var unspecified = DateTime.SpecifyKind(wallClock, DateTimeKind.Unspecified);
+        if (Zone.IsInvalidTime(unspecified))
+        {
+            moment = default;
+            return false;
+        }
+
+        var offset = Zone.IsAmbiguousTime(unspecified) ? Zone.GetAmbiguousTimeOffsets(unspecified).Max() : Zone.GetUtcOffset(unspecified);
+        moment = new DateTimeOffset(unspecified, offset);
+        return true;
+    }
+
     /// <summary>ISO 8601 com offset, como o Obsidian e o Dataview leem: <c>2026-10-08T14:32:05+01:00</c>.</summary>
     public static string Iso(DateTimeOffset moment) =>
         moment.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);

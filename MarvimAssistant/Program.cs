@@ -11,6 +11,7 @@ var envMapping = new Dictionary<string, string?>
 {
     [$"{TelegramOptions.Section}:{nameof(TelegramOptions.BotToken)}"] = Environment.GetEnvironmentVariable("TELEGRAM_BOT_TOKEN"),
     [$"{TelegramOptions.Section}:{nameof(TelegramOptions.AllowedUserId)}"] = Environment.GetEnvironmentVariable("TELEGRAM_ALLOWED_USER_ID"),
+    [$"{TelegramOptions.Section}:{nameof(TelegramOptions.MiniAppUrl)}"] = Environment.GetEnvironmentVariable("TELEGRAM_MINIAPP_URL"),
     [$"{VaultOptions.Section}:{nameof(VaultOptions.Path)}"] = Environment.GetEnvironmentVariable("OBSIDIAN_VAULT_PATH"),
 };
 builder.Configuration.AddInMemoryCollection(envMapping.Where(kv => !string.IsNullOrWhiteSpace(kv.Value)));
@@ -42,7 +43,8 @@ builder.Services.AddSingleton(sp => new TelegramUpdateHandler(
     sp.GetRequiredService<IOptions<VaultOptions>>().Value.Path,
     sp.GetRequiredService<ILogger<TelegramUpdateHandler>>(),
     sp.GetRequiredService<LembreteStore>(),
-    sp.GetRequiredService<TimeProvider>()));
+    sp.GetRequiredService<TimeProvider>(),
+    miniAppUrl: sp.GetRequiredService<IOptions<TelegramOptions>>().Value.MiniAppUrl));
 
 builder.Services.AddSingleton<IEnvioDeLembrete>(sp => new TelegramEnvioDeLembrete(
     sp.GetRequiredService<ITelegramBotClient>(),

@@ -8,19 +8,22 @@ namespace MarvimAssistant;
 /// (por exemplo, editar a mensagem dos botões e responder ao callback).
 /// </summary>
 /// <param name="Envio">Texto novo, enviado como resposta à mensagem que chegou (só para updates de mensagem, não de callback).</param>
+/// <param name="SegundoEnvio">Outro texto, enviado logo depois do primeiro: um teclado inline e um teclado de resposta não cabem na mesma mensagem.</param>
 /// <param name="Edicao">Novo texto da mensagem em que o usuário tocou num botão.</param>
 /// <param name="Callback">Resposta ao toque num botão; o Telegram mostra o "carregando" até recebê-la.</param>
 public sealed record Resposta(
     EnvioDeTexto? Envio = null,
     EdicaoDeMensagem? Edicao = null,
-    RespostaDeCallback? Callback = null)
+    RespostaDeCallback? Callback = null,
+    EnvioDeTexto? SegundoEnvio = null)
 {
     public static Resposta Nenhuma { get; } = new();
 
     public static Resposta Texto(string texto) => new(new EnvioDeTexto(texto));
 }
 
-public sealed record EnvioDeTexto(string Texto, InlineKeyboardMarkup? Teclado = null);
+/// <param name="Teclado">Teclado inline, teclado de resposta ou <see cref="ReplyKeyboardRemove"/> (tira o teclado de resposta da tela).</param>
+public sealed record EnvioDeTexto(string Texto, ReplyMarkup? Teclado = null);
 
 public sealed record EdicaoDeMensagem(string Texto, InlineKeyboardMarkup? Teclado = null);
 

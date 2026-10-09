@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
+using Telegram.Bot.Types.ReplyMarkups;
 
 namespace MarvimAssistant;
 
@@ -11,8 +12,10 @@ namespace MarvimAssistant;
 /// </summary>
 /// <param name="lembretes">O armazém de Lembretes, compartilhado com quem mais mexer neles (o lock é dele).</param>
 /// <param name="timeProvider">O relógio: os horários dos Lembretes saem da hora de agora (as Notas usam a data da mensagem).</param>
+/// <param name="miniAppUrl">A página do seletor de data e hora (Mini App), em HTTPS. Sem ela o bot oferece só os atalhos de horário.</param>
 public sealed class TelegramUpdateHandler(
-    long allowedUserId, string vaultPath, ILogger<TelegramUpdateHandler> logger, LembreteStore lembretes, TimeProvider timeProvider, TimeSpan? retryDelay = null)
+    long allowedUserId, string vaultPath, ILogger<TelegramUpdateHandler> logger, LembreteStore lembretes, TimeProvider timeProvider, TimeSpan? retryDelay = null,
+    string? miniAppUrl = null)
 {
     private const string StartCommand = "/start";
     private const string ReminderCommand = "/" + LembreteMensagens.CommandName;
@@ -24,13 +27,18 @@ public sealed class TelegramUpdateHandler(
     private const string ReminderUsageReply = "Use /lembrete <texto>";
     private const string ReminderAskTimeReply = "⏰ Quando devo te lembrar?";
     private const string ReminderSaveFailedReply = "❌ Erro ao salvar lembrete";
-    private const string ReminderNotFoundToast = "Esse Lembrete não existe mais";
-    private const string ReminderAlreadyScheduledToast = "Esse Lembrete já foi agendado";
-    private const string TimeAlreadyPassedToast = "Esse horário já passou";
+    private const string ReminderNotFoundReply = "Esse Lembrete não existe mais";
+    private const string ReminderAlreadyScheduledReply = "Esse Lembrete já foi agendado";
+    private const string TimeAlreadyPassedReply = "Esse horário já passou";
     private const string ReminderCancelledText = "❌ Lembrete cancelado";
     private const string ReminderAlreadySentToast = "Esse Lembrete já foi enviado";
     private const string ReminderAlreadyCancelledToast = "Esse Lembrete já foi cancelado";
     private const string ReminderFailedToast = "Esse Lembrete não pode mais ser cancelado";
+    private const string PickerOfferText = "📅 Ou escolha outra data e hora";
+    private const string PickerUnreadableReply = "Não consegui ler o horário do seletor";
+    private const string PickerNonexistentTimeReply = "Esse horário não existe por causa da mudança de hora. Escolha outro";
+
+    private readonly string? _miniAppUrl = string.IsNullOrWhiteSpace(miniAppUrl) ? null : miniAppUrl.Trim();
 
     private readonly InboxStore _inbox = new(vaultPath, logger, retryDelay);
     private readonly HubStore _hubs = new(vaultPath, logger);
@@ -57,6 +65,9 @@ public sealed class TelegramUpdateHandler(
 
         if (message.Chat.Type != ChatType.Private)
             return Resposta.Nenhuma;
+
+        if (message.WebAppData is { } picked)
+            return await HandlePickedTimeAsync(picked.Data, ct);
 
         if (message.Text is not { } text)
             return Resposta.Texto(TextOnlyReply);
@@ -101,27 +112,70 @@ public sealed class TelegramUpdateHandler(
 
     private DateTimeOffset NowInLisbon => FusoLisboa.ToLisbon(timeProvider.GetUtcNow());
 
-    private async Task<Resposta> ScheduleReminderAsync(int messageId, DateTimeOffset remindAt, CancellationToken ct)
+    /// <summary>Agenda o Lembrete; devolve null (e registra o erro) se o Vault falhou.</summary>
+    private async Task<ResultadoDoAgendamento?> TryScheduleAsync(int messageId, DateTimeOffset remindAt, CancellationToken ct)
     {
-        ResultadoDoAgendamento result;
         try
         {
-            result = await lembretes.ScheduleAsync(messageId, remindAt, NowInLisbon, ct);
+            return await lembretes.ScheduleAsync(messageId, remindAt, NowInLisbon, ct);
         }
         catch (Exception ex) when (VaultFiles.IsFileSystemError(ex))
         {
             logger.LogError(ex, "Não foi possível agendar o Lembrete da mensagem {MessageId}", messageId);
-            return Toast(ReminderSaveFailedReply);
+            return null;
         }
+    }
 
-        return result switch
+    private async Task<Resposta> ScheduleReminderAsync(int messageId, DateTimeOffset remindAt, CancellationToken ct)
+    {
+        return await TryScheduleAsync(messageId, remindAt, ct) switch
         {
-            ResultadoDoAgendamento.NaoEncontrado => Toast(ReminderNotFoundToast),
-            ResultadoDoAgendamento.JaAgendado => Toast(ReminderAlreadyScheduledToast),
-            ResultadoDoAgendamento.HorarioPassou => Toast(TimeAlreadyPassedToast),
+            null => Toast(ReminderSaveFailedReply),
+            ResultadoDoAgendamento.NaoEncontrado => Toast(ReminderNotFoundReply),
+            ResultadoDoAgendamento.JaAgendado => Toast(ReminderAlreadyScheduledReply),
+            ResultadoDoAgendamento.HorarioPassou => Toast(TimeAlreadyPassedReply),
             _ => new Resposta(
                 Edicao: new EdicaoDeMensagem(LembreteMensagens.Agendado(remindAt), LembreteMensagens.CancelarButton(messageId)),
                 Callback: new RespostaDeCallback()),
+        };
+    }
+
+    /// <summary>A segunda mensagem do <c>/lembrete</c>, com o botão do seletor de data e hora; null se não há Mini App configurado.</summary>
+    private EnvioDeTexto? PickerOffer(int messageId) =>
+        _miniAppUrl is null ? null : new EnvioDeTexto(PickerOfferText, LembreteMensagens.SeletorDeData(_miniAppUrl, messageId));
+
+    /// <summary>Um aviso que também tira da tela o teclado de resposta do seletor (de uso único, já gasto).</summary>
+    private static Resposta TextWithKeyboardRemoved(string text) =>
+        new(Envio: new EnvioDeTexto(text, new ReplyKeyboardRemove()));
+
+    /// <summary>Um aviso que devolve o botão do seletor para o usuário tentar de novo; sem Mini App configurado, só tira o teclado.</summary>
+    private Resposta TextWithPickerAgain(string text, int messageId) =>
+        _miniAppUrl is null
+            ? TextWithKeyboardRemoved(text)
+            : new Resposta(Envio: new EnvioDeTexto(text, LembreteMensagens.SeletorDeData(_miniAppUrl, messageId)));
+
+    /// <summary>
+    /// O horário que o usuário escolheu no Mini App, de volta como mensagem <c>web_app_data</c>. A página não é de
+    /// confiança (qualquer um pode abrir a URL e editá-la), então o JSON é validado por inteiro antes de qualquer coisa.
+    /// O horário é a hora de parede de Lisboa, como nos atalhos.
+    /// </summary>
+    private async Task<Resposta> HandlePickedTimeAsync(string? data, CancellationToken ct)
+    {
+        if (!LembreteMensagens.TryParseHorarioDoSeletor(data, out var messageId, out var wallClock))
+            return TextWithKeyboardRemoved(PickerUnreadableReply);
+
+        // Uma hora que não existe (o relógio salta) não vira instante nenhum. Mesmo assim o Lembrete é consultado primeiro, com
+        // o instante mais antigo possível: a resposta "HorarioPassou" só diz que ele existe e ainda aguarda um horário, e
+        // aí sim o aviso é o da hora inexistente. Um Lembrete que não existe ou já foi agendado merece a resposta dele.
+        var exists = FusoLisboa.TryAtWallClock(wallClock, out var remindAt);
+
+        return await TryScheduleAsync(messageId, exists ? remindAt : DateTimeOffset.MinValue, ct) switch
+        {
+            null => TextWithKeyboardRemoved(ReminderSaveFailedReply),
+            ResultadoDoAgendamento.NaoEncontrado => TextWithKeyboardRemoved(ReminderNotFoundReply),
+            ResultadoDoAgendamento.JaAgendado => TextWithKeyboardRemoved(ReminderAlreadyScheduledReply),
+            ResultadoDoAgendamento.HorarioPassou => TextWithPickerAgain(exists ? TimeAlreadyPassedReply : PickerNonexistentTimeReply, messageId),
+            _ => TextWithKeyboardRemoved(LembreteMensagens.Agendado(remindAt)),
         };
     }
 
@@ -146,7 +200,7 @@ public sealed class TelegramUpdateHandler(
             ResultadoDoCancelamento.JaEnviado => Toast(ReminderAlreadySentToast),
             ResultadoDoCancelamento.JaCancelado => Toast(ReminderAlreadyCancelledToast),
             ResultadoDoCancelamento.JaFalhou => Toast(ReminderFailedToast),
-            _ => Toast(ReminderNotFoundToast),
+            _ => Toast(ReminderNotFoundReply),
         };
     }
 
@@ -192,7 +246,9 @@ public sealed class TelegramUpdateHandler(
         return lembrete switch
         {
             { Status: LembreteStatus.AguardandoHorario } =>
-                new Resposta(Envio: new EnvioDeTexto(ReminderAskTimeReply, LembreteMensagens.Horarios(lembrete.MessageId, NowInLisbon))),
+                new Resposta(
+                    Envio: new EnvioDeTexto(ReminderAskTimeReply, LembreteMensagens.Horarios(lembrete.MessageId, NowInLisbon)),
+                    SegundoEnvio: PickerOffer(lembrete.MessageId)),
             { Status: LembreteStatus.Pendente, RemindAt: { } remindAt } =>
                 new Resposta(Envio: new EnvioDeTexto(LembreteMensagens.Agendado(remindAt), LembreteMensagens.CancelarButton(lembrete.MessageId))),
             _ => Resposta.Nenhuma,

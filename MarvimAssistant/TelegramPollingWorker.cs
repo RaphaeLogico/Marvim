@@ -70,8 +70,14 @@ public sealed class TelegramPollingWorker(
                 logger.LogWarning("Edição descartada no update {UpdateId}: não há mensagem acessível para editar", update.Id);
         }
 
-        if (reply.Envio is { } send && update.Message is { } origin)
-            await bot.SendMessage(origin.Chat.Id, send.Texto, replyParameters: origin.Id, replyMarkup: send.Teclado, cancellationToken: ct);
+        if (update.Message is { } origin)
+        {
+            foreach (var send in new[] { reply.Envio, reply.SegundoEnvio })
+            {
+                if (send is not null)
+                    await bot.SendMessage(origin.Chat.Id, send.Texto, replyParameters: origin.Id, replyMarkup: send.Teclado, cancellationToken: ct);
+            }
+        }
 
         if (reply.Callback is { } callbackReply && update.CallbackQuery is { } callback)
             await bot.AnswerCallbackQuery(callback.Id, callbackReply.Toast, cancellationToken: ct);

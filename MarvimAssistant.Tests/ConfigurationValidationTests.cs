@@ -69,6 +69,53 @@ public sealed class ConfigurationValidationTests : IDisposable
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("https://rapha.github.io/marvim-miniapp/")]
+    [InlineData("https://rapha.github.io/marvim-miniapp/index.html?tema=escuro")]
+    public void Url_do_Mini_App_ausente_ou_https_valida_passa(string? url)
+    {
+        var result = new TelegramOptionsValidator().Validate(
+            null, new TelegramOptions { BotToken = "123456:ABC-def_GHI", AllowedUserId = 42, MiniAppUrl = url });
+
+        Assert.True(result.Succeeded);
+    }
+
+    [Theory]
+    [InlineData("http://rapha.github.io/marvim-miniapp/")] // o Telegram só abre Mini App em HTTPS
+    [InlineData("rapha.github.io/marvim-miniapp")]
+    [InlineData("/marvim-miniapp/index.html")]
+    [InlineData("\"https://rapha.github.io/marvim-miniapp/\"")]
+    [InlineData("https://rapha.github.io/marvim miniapp/")]
+    [InlineData("ftp://rapha.github.io/marvim-miniapp/")]
+    [InlineData("https://rapha.github.io/marvim-miniapp/#topo")] // o id do Lembrete vai depois, na query
+    public void Url_do_Mini_App_que_nao_e_https_falha_citando_a_url(string url)
+    {
+        var result = new TelegramOptionsValidator().Validate(
+            null, new TelegramOptions { BotToken = "123456:ABC-def_GHI", AllowedUserId = 42, MiniAppUrl = url });
+
+        Assert.True(result.Failed);
+        Assert.Contains("TELEGRAM_MINIAPP_URL", string.Join(' ', result.Failures!));
+    }
+
+    [Fact]
+    public void Url_do_Mini_App_invalida_impede_a_partida_junto_com_as_outras_falhas()
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Telegram:BotToken"] = "123456:ABC-def_GHI",
+            ["Telegram:AllowedUserId"] = "42",
+            ["Telegram:MiniAppUrl"] = "http://inseguro.example/",
+            ["Vault:Path"] = _vault,
+        };
+
+        var failures = StartupConfigurationCheck.Validate(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
+
+        Assert.Single(failures, f => f.Contains("TELEGRAM_MINIAPP_URL"));
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("   ")]
     public void Caminho_do_Vault_vazio_falha_citando_o_caminho(string path)

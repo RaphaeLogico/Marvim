@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using Telegram.Bot.Types;
 using Telegram.Bot.Types.ReplyMarkups;
 
 namespace MarvimAssistant;
@@ -23,6 +25,9 @@ public static class LembreteMensagens
     public static readonly TimeOnly EightPm = new(20, 0);
     public static readonly TimeOnly NineAm = new(9, 0);
 
+    private const int MaxPickerDataLength = 1024;
+    private static readonly string[] PickerTimeFormats = ["yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd'T'HH:mm:ss"];
+
     private const string CallbackPrefix = "lem";
     private static readonly string[] WeekdayNames = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 
@@ -42,6 +47,17 @@ public static class LembreteMensagens
             : [Button("Amanhã 09:00", messageId, TomorrowAtNine)];
 
         return new InlineKeyboardMarkup([quick, fixedTimes]);
+    }
+
+    /// <summary>
+    /// O botão que abre o seletor de data e hora (Mini App). Tem de ser um botão de teclado de resposta: só assim a página
+    /// devolve o horário ao bot (<c>sendData</c>). O id do Lembrete vai na URL, e o teclado some depois de usado.
+    /// </summary>
+    public static ReplyKeyboardMarkup SeletorDeData(string miniAppUrl, int messageId)
+    {
+        var separator = miniAppUrl.Contains('?') ? '&' : '?';
+        var button = KeyboardButton.WithWebApp("📅 Escolher data e hora", new WebAppInfo { Url = $"{miniAppUrl}{separator}id={messageId}" });
+        return new ReplyKeyboardMarkup(button) { ResizeKeyboard = true, OneTimeKeyboard = true };
     }
 
     public static InlineKeyboardMarkup CancelarButton(int messageId) =>
@@ -84,6 +100,32 @@ public static class LembreteMensagens
 
         choice = rawChoice;
         return true;
+    }
+
+    /// <summary>
+    /// Lê o que o Mini App devolveu, <c>{"id":1234,"quando":"2026-10-10T09:00"}</c>, e nada além disso: nem offset, nem só data,
+    /// nem outro tipo, nem um ano que ninguém escolheria (o JSON pode ter sido editado à mão).
+    /// </summary>
+    public static bool TryParseHorarioDoSeletor(string? data, out int messageId, out DateTime wallClock)
+    {
+        messageId = 0;
+        wallClock = default;
+        if (string.IsNullOrEmpty(data) || data.Length > MaxPickerDataLength)
+            return false;
+
+        try
+        {
+            using var document = JsonDocument.Parse(data);
+            return document.RootElement is { ValueKind: JsonValueKind.Object } root
+                && root.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.Number && id.TryGetInt32(out messageId)
+                && root.TryGetProperty("quando", out var when) && when.ValueKind == JsonValueKind.String
+                && DateTime.TryParseExact(when.GetString(), PickerTimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out wallClock)
+                && wallClock.Year is >= 2000 and <= 2100;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static InlineKeyboardButton Button(string text, int messageId, string choice) =>
