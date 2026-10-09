@@ -17,6 +17,9 @@ public static class LembreteMensagens
     public const string TomorrowAtNine = "amanha";
     public const string Cancel = "cancelar";
 
+    /// <summary>O nome do comando que agenda um Lembrete, sem a barra: <c>/lembrete</c>.</summary>
+    public const string CommandName = "lembrete";
+
     public static readonly TimeOnly EightPm = new(20, 0);
     public static readonly TimeOnly NineAm = new(9, 0);
 

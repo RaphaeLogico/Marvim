@@ -285,12 +285,17 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     {
         var reply = await _handler.HandleAsync(TextUpdate(text), CancellationToken.None);
 
-        Assert.Equal(Resposta.Texto("Marvim pronto. Mande um texto para criar uma nota"), reply);
+        Assert.Equal(
+            Resposta.Texto("Marvim pronto. Mande um texto para criar uma nota ou use /lembrete <texto> para agendar um lembrete"),
+            reply);
         Assert.Empty(InboxFiles());
     }
 
     [Theory]
     [InlineData("/ajuda")]
+    [InlineData("/lembretes")] // no plural não é o comando; a v1 não tem listagem
+    [InlineData("/lembretes Ligar pro banco")]
+    [InlineData("/lembretes@marvim_bot")]
     [InlineData("/")]
     [InlineData("/start123")]
     [InlineData("/ajuda com argumentos")]

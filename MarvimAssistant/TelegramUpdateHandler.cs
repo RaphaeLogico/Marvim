@@ -15,10 +15,10 @@ public sealed class TelegramUpdateHandler(
     long allowedUserId, string vaultPath, ILogger<TelegramUpdateHandler> logger, LembreteStore lembretes, TimeProvider timeProvider, TimeSpan? retryDelay = null)
 {
     private const string StartCommand = "/start";
-    private const string ReminderCommand = "/lembrete";
+    private const string ReminderCommand = "/" + LembreteMensagens.CommandName;
     private const string NoteCreatedReply = "✅ Nota criada";
     private const string TextOnlyReply = "Por enquanto só aceito texto";
-    private const string WelcomeReply = "Marvim pronto. Mande um texto para criar uma nota";
+    private const string WelcomeReply = "Marvim pronto. Mande um texto para criar uma nota ou use /lembrete <texto> para agendar um lembrete";
     private const string UnknownCommandReply = "Comando desconhecido";
     private const string SaveFailedReply = "❌ Erro ao salvar nota";
     private const string ReminderUsageReply = "Use /lembrete <texto>";

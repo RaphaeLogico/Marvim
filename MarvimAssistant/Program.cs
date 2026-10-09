@@ -50,6 +50,7 @@ builder.Services.AddSingleton<IEnvioDeLembrete>(sp => new TelegramEnvioDeLembret
 
 builder.Services.AddSingleton<DisparoDeLembretes>();
 
+builder.Services.AddHostedService<MenuDeComandosWorker>();
 builder.Services.AddHostedService<TelegramPollingWorker>();
 builder.Services.AddHostedService<LembretesWorker>();
 
