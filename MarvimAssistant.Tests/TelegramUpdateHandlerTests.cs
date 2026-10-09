@@ -12,18 +12,20 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
     private readonly string _vault;
     private readonly TelegramUpdateHandler _handler;
+    private readonly LembreteStore _lembretes;
 
     public TelegramUpdateHandlerTests()
     {
         _vault = Path.Combine(Path.GetTempPath(), "marvim-vault-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_vault);
+        _lembretes = new LembreteStore(_vault, NullLogger.Instance);
         _handler = NewHandler(TimeSpan.Zero);
     }
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 10, 8, 13, 32, 5, TimeSpan.Zero));
 
     private TelegramUpdateHandler NewHandler(TimeSpan retryDelay) =>
-        new(AllowedUserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, new LembreteStore(_vault, NullLogger.Instance), _clock, retryDelay);
+        new(AllowedUserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, _lembretes, _clock, retryDelay);
 
     public void Dispose()
     {

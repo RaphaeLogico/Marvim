@@ -223,18 +223,6 @@ public sealed partial class TelegramUpdateHandlerTests
     }
 
     [Fact]
-    public async Task Botao_de_cancelar_ainda_sem_acao_so_encerra_o_carregando()
-    {
-        await CreateLembrete();
-        await Tap("+15m");
-
-        var reply = await Tap("cancelar");
-
-        Assert.Equal(new Resposta(Callback: new RespostaDeCallback()), reply);
-        Assert.Contains("\nstatus: pendente\n", SoleLembreteContent());
-    }
-
-    [Fact]
     public async Task Lembrete_agendado_tem_exatamente_o_frontmatter_da_spec()
     {
         await CreateLembrete();

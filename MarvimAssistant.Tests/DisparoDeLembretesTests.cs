@@ -27,25 +27,6 @@ public sealed class DisparoDeLembretesTests : IDisposable
             Directory.Delete(_vault, recursive: true);
     }
 
-    private sealed class FakeEnvio : IEnvioDeLembrete
-    {
-        /// <summary>Cada tentativa de envio que chegou ao Telegram (inclusive as que ele recusou).</summary>
-        public List<(int ReplyTo, string Text)> Sent { get; } = [];
-
-        /// <summary>Roda antes de cada envio: pode lançar (falha inesperada) ou mexer no Vault (o usuário no Obsidian).</summary>
-        public Action<int>? BeforeSend { get; set; }
-
-        /// <summary>O que o Telegram respondeu; sem isto, o envio dá certo.</summary>
-        public Func<int, ResultadoDoEnvio>? Result { get; set; }
-
-        public Task<ResultadoDoEnvio> EnviarAsync(int replyToMessageId, string texto, CancellationToken ct)
-        {
-            BeforeSend?.Invoke(replyToMessageId);
-            Sent.Add((replyToMessageId, texto));
-            return Task.FromResult(Result?.Invoke(replyToMessageId) ?? new ResultadoDoEnvio.Enviado());
-        }
-    }
-
     private sealed class CapturingLogger : ILogger<DisparoDeLembretes>
     {
         public List<(LogLevel Level, string Message)> Entries { get; } = [];

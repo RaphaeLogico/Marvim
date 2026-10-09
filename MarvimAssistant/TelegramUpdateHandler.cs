@@ -27,6 +27,10 @@ public sealed class TelegramUpdateHandler(
     private const string ReminderNotFoundToast = "Esse Lembrete não existe mais";
     private const string ReminderAlreadyScheduledToast = "Esse Lembrete já foi agendado";
     private const string TimeAlreadyPassedToast = "Esse horário já passou";
+    private const string ReminderCancelledText = "❌ Lembrete cancelado";
+    private const string ReminderAlreadySentToast = "Esse Lembrete já foi enviado";
+    private const string ReminderAlreadyCancelledToast = "Esse Lembrete já foi cancelado";
+    private const string ReminderFailedToast = "Esse Lembrete não pode mais ser cancelado";
 
     private readonly InboxStore _inbox = new(vaultPath, logger, retryDelay);
     private readonly HubStore _hubs = new(vaultPath, logger);
@@ -82,6 +86,9 @@ public sealed class TelegramUpdateHandler(
 
         if (LembreteMensagens.TryParseCallback(callback.Data, out var messageId, out var choice))
         {
+            if (choice == LembreteMensagens.Cancel)
+                return await CancelReminderAsync(messageId, ct);
+
             var remindAt = LembreteMensagens.HorarioDoBotao(choice, NowInLisbon);
             if (remindAt is not null)
                 return await ScheduleReminderAsync(messageId, remindAt.Value, ct);
@@ -115,6 +122,31 @@ public sealed class TelegramUpdateHandler(
             _ => new Resposta(
                 Edicao: new EdicaoDeMensagem(LembreteMensagens.Agendado(remindAt), LembreteMensagens.CancelarButton(messageId)),
                 Callback: new RespostaDeCallback()),
+        };
+    }
+
+    private async Task<Resposta> CancelReminderAsync(int messageId, CancellationToken ct)
+    {
+        ResultadoDoCancelamento result;
+        try
+        {
+            result = await lembretes.CancelAsync(messageId, ct);
+        }
+        catch (Exception ex) when (VaultFiles.IsFileSystemError(ex))
+        {
+            logger.LogError(ex, "Não foi possível cancelar o Lembrete da mensagem {MessageId}", messageId);
+            return Toast(ReminderSaveFailedReply);
+        }
+
+        return result switch
+        {
+            ResultadoDoCancelamento.Cancelado => new Resposta(
+                Edicao: new EdicaoDeMensagem(ReminderCancelledText),
+                Callback: new RespostaDeCallback()),
+            ResultadoDoCancelamento.JaEnviado => Toast(ReminderAlreadySentToast),
+            ResultadoDoCancelamento.JaCancelado => Toast(ReminderAlreadyCancelledToast),
+            ResultadoDoCancelamento.JaFalhou => Toast(ReminderFailedToast),
+            _ => Toast(ReminderNotFoundToast),
         };
     }
 

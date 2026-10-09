@@ -12,6 +12,16 @@ public enum ResultadoDoAgendamento
     HorarioPassou,
 }
 
+/// <summary>Resultado de tentar cancelar um Lembrete.</summary>
+public enum ResultadoDoCancelamento
+{
+    Cancelado,
+    NaoEncontrado,
+    JaEnviado,
+    JaCancelado,
+    JaFalhou,
+}
+
 /// <summary>
 /// Guarda os Lembretes em <c>Lembretes/</c> no Vault, um arquivo por Lembrete. O arquivo é a fonte da verdade:
 /// cada operação relê o disco, então o que o usuário editou à mão no Obsidian vale. As trocas de estado
@@ -83,6 +93,45 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
                 [RemindAtKey] = FusoLisboa.Iso(remindAt),
             }, ct);
             return ResultadoDoAgendamento.Agendado;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Cancela o Lembrete enquanto ele ainda não foi enviado (<see cref="LembreteStatus.AguardandoHorario"/> ou
+    /// <see cref="LembreteStatus.Pendente"/>). O arquivo fica no Vault, com o estado <see cref="LembreteStatus.Cancelado"/>.
+    /// </summary>
+    public async Task<ResultadoDoCancelamento> CancelAsync(int messageId, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var folder = Path.Combine(vaultPath, VaultFiles.LembretesFolder);
+            if (!Directory.Exists(folder) || FindIn(folder, messageId) is not { } lembrete)
+                return ResultadoDoCancelamento.NaoEncontrado;
+
+            switch (lembrete.Status)
+            {
+                case LembreteStatus.Enviado:
+                    return ResultadoDoCancelamento.JaEnviado;
+                case LembreteStatus.Cancelado:
+                    return ResultadoDoCancelamento.JaCancelado;
+                case LembreteStatus.Falhou:
+                    return ResultadoDoCancelamento.JaFalhou;
+                case LembreteStatus.AguardandoHorario or LembreteStatus.Pendente:
+                    break;
+                default:
+                    throw new InvalidOperationException($"Estado de Lembrete sem regra de cancelamento: {lembrete.Status}");
+            }
+
+            await RewriteFrontmatterAsync(lembrete.Path, new Dictionary<string, string>
+            {
+                [StatusKey] = LembreteStatus.Cancelado.ToText(),
+            }, ct);
+            return ResultadoDoCancelamento.Cancelado;
         }
         finally
         {
