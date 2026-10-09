@@ -20,6 +20,7 @@ public sealed class TelegramUpdateHandler(
 
     private readonly InboxStore _inbox = new(vaultPath, logger, retryDelay);
     private readonly HubStore _hubs = new(vaultPath, logger);
+    private readonly ApelidoStore _apelidos = new(vaultPath, logger);
 
     /// <remarks>
     /// Não lança por falhas de gravação: elas viram a resposta de erro. A única exceção deliberada é
@@ -46,7 +47,7 @@ public sealed class TelegramUpdateHandler(
         if (text.StartsWith('/'))
             return ReplyToCommand(text);
 
-        var nota = NotaComposer.Compose(message.Id, message.Date, text);
+        var nota = NotaComposer.Compose(message.Id, message.Date, text, _apelidos.Read);
         if (!await _inbox.SaveAsync(nota, ct))
             return SaveFailedReply;
 

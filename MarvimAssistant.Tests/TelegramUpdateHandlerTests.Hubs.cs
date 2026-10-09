@@ -74,13 +74,13 @@ public sealed partial class TelegramUpdateHandlerTests
     public async Task Nota_de_Apelidos_nunca_e_alterada_nem_vira_Hub()
     {
         Directory.CreateDirectory(HubsFolder);
-        var aliasesPath = Path.Combine(HubsFolder, "_apelidos.md");
-        await File.WriteAllTextAsync(aliasesPath, "financas = Finanças\n");
+        var apelidosPath = Path.Combine(HubsFolder, "_apelidos.md");
+        await File.WriteAllTextAsync(apelidosPath, "financas = Finanças\n");
 
         var reply = await _handler.HandleAsync(TextUpdate("teste #_apelidos"), CancellationToken.None);
 
         Assert.Equal("✅ Nota criada · _apelidos", reply);
-        Assert.Equal("financas = Finanças\n", await File.ReadAllTextAsync(aliasesPath));
+        Assert.Equal("financas = Finanças\n", await File.ReadAllTextAsync(apelidosPath));
         Assert.Single(Directory.GetFiles(HubsFolder));
     }
 

@@ -48,7 +48,8 @@ public sealed partial record Hashtag(string Key, string HubName)
         return found;
     }
 
-    private static string KeyOf(string body)
+    /// <summary>A chave de uma Categoria: minúsculas e sem acentos, para que <c>Finanças</c> e <c>financas</c> sejam a mesma.</summary>
+    public static string KeyOf(string body)
     {
         var withoutAccents = body.Normalize(NormalizationForm.FormD)
             .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark);
