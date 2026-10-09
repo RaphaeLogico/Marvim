@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 
 namespace MarvimAssistant;
@@ -22,7 +21,7 @@ public static class NotaComposer
     public static Nota Compose(
         int messageId, DateTime utcDate, string text, Func<IReadOnlyDictionary<string, string>> loadApelidos)
     {
-        var created = ToLisbon(utcDate);
+        var created = FusoLisboa.ToLisbon(utcDate);
         var title = TitleFrom(text);
         var datePrefix = $"{created:yyyy-MM-dd HHmm}";
         var fileStem = title.Length > 0 ? $"{datePrefix} - {title}" : datePrefix;
@@ -42,7 +41,7 @@ public static class NotaComposer
     /// As três primeiras palavras do texto que não são hashtags, separadas por qualquer espaço em branco,
     /// sem caracteres proibidos.
     /// </summary>
-    private static string TitleFrom(string text)
+    internal static string TitleFrom(string text)
     {
         var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
             .Where(word => !Hashtag.TryParse(word, out _))
@@ -71,14 +70,11 @@ public static class NotaComposer
     private static string YamlTag(string key) =>
         YamlReservedWords.Contains(key) || char.IsDigit(key[0]) || key[0] == '-' ? $"\"{key}\"" : key;
 
-    private static DateTimeOffset ToLisbon(DateTime utc) =>
-        TimeZoneInfo.ConvertTime(new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)), FusoLisboa.Zone);
-
     private static string Render(
         int messageId, DateTimeOffset created, IReadOnlyList<Hashtag> hashtags, IReadOnlyList<string> hubNames, string text)
     {
         var frontmatter = new StringBuilder("---\n")
-            .Append($"created: {created.ToString("yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture)}\n")
+            .Append($"created: {FusoLisboa.Iso(created)}\n")
             .Append("source: telegram\n")
             .Append($"{Nota.MessageIdLine(messageId)}\n");
 

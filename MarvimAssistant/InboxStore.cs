@@ -9,7 +9,6 @@ namespace MarvimAssistant;
 public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retryDelay = null)
 {
     private const int MaxSaveAttempts = 3;
-    private const string FrontmatterDelimiter = "---";
     private static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromMilliseconds(500);
 
     /// <summary>
@@ -51,7 +50,7 @@ public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retry
         if (AlreadySaved(inbox.FullName, nota.MessageId))
             return;
 
-        await WriteAsync(inbox.FullName, nota.FileStem, nota.Content, ct);
+        await VaultFiles.WriteNewFileAsync(inbox.FullName, nota.FileStem, nota.Content, ct);
     }
 
     /// <summary>Procura na Inbox uma Nota que já tenha o <c>telegram_message_id</c> no frontmatter.</summary>
@@ -85,12 +84,12 @@ public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retry
         {
             if (!insideFrontmatter)
             {
-                if (current != FrontmatterDelimiter)
+                if (current != VaultFiles.FrontmatterDelimiter)
                     return false;
 
                 insideFrontmatter = true;
             }
-            else if (current == FrontmatterDelimiter)
+            else if (current == VaultFiles.FrontmatterDelimiter)
             {
                 return false;
             }
@@ -101,40 +100,5 @@ public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retry
         }
 
         return false;
-    }
-
-    /// <summary>Grava a Nota sem nunca sobrescrever outra: se o nome já existe, tenta " (2)", " (3)"…</summary>
-    private static async Task WriteAsync(string directory, string fileStem, string content, CancellationToken ct)
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            var suffix = attempt == 1 ? "" : $" ({attempt})";
-            var path = Path.Combine(directory, $"{fileStem}{suffix}.md");
-            FileStream stream;
-            try
-            {
-                stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
-            }
-            catch (IOException) when (File.Exists(path))
-            {
-                continue; // Nome já ocupado: tenta o próximo sufixo.
-            }
-
-            try
-            {
-                await using (stream)
-                {
-                    await using var writer = new StreamWriter(stream, VaultFiles.Utf8NoBom);
-                    await writer.WriteAsync(content.AsMemory(), ct);
-                }
-
-                return;
-            }
-            catch
-            {
-                VaultFiles.DeleteQuietly(path); // Não deixa um arquivo parcial que a próxima tentativa tomaria por colisão.
-                throw;
-            }
-        }
     }
 }

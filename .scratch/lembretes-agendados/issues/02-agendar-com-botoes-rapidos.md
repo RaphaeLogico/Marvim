@@ -6,14 +6,28 @@
 
 **Status:** ready-for-agent
 
-- [ ] `LembreteStore` (singleton) grava em `Lembretes/` na raiz do Vault, criando a pasta, com o nome `yyyy-MM-dd HHmm - <título>.md` pela data de criação, as mesmas regras de título e sanitização da Nota e sufixo ` (2)`… em colisão
-- [ ] Frontmatter exatamente no formato da spec (`created`, `source`, `telegram_message_id`, `status`, `remind_at`, `tentativas`, `proxima_tentativa`), seguido de uma linha em branco e do texto após `/lembrete `, em UTF-8 sem BOM
-- [ ] O teclado inline tem `+15m`, `+30m`, `+1h`, `Hoje 20:00` (só antes das 20:00 em Lisboa) e `Amanhã 09:00`, com `callback_data` no formato `lem:<messageId>:<escolha>` e no máximo 64 bytes
-- [ ] O clique calcula o horário pelo `TimeProvider`: relativos a partir do clique, absolutos em `Europe/Lisbon`. `Hoje 20:00` clicado depois das 20:00 responde com o toast "Esse horário já passou" e não muda nada
-- [ ] A troca para `pendente` é atômica (arquivo temporário + `File.Replace`) e serializada por um `SemaphoreSlim`, conferindo o status atual antes de gravar
-- [ ] A confirmação edita a mensagem dos botões para "⏰ Lembrete agendado para <ddd dd/MM> às <HH:mm>", com só o botão `Cancelar`, e responde ao callback
-- [ ] Um clique num Lembrete que já não está `aguardando_horario` responde com o toast "Esse Lembrete já foi agendado". Um Lembrete não encontrado responde "Esse Lembrete não existe mais"
-- [ ] `/lembrete` sem texto (inclusive `/lembrete@bot`) responde "Use /lembrete <texto>"
-- [ ] Um `/lembrete` reprocessado (mesmo `telegram_message_id`) não cria outro arquivo e reenvia o teclado ou a confirmação, conforme o status
-- [ ] O texto do Lembrete não vira Nota, não ganha Categorias e não cria Hub
-- [ ] Testes do handler com `FakeTimeProvider` e Vault temporário: frontmatter exato nos dois estados, os cinco atalhos, teclado com e sem `Hoje 20:00`, `Amanhã 09:00` no dia da mudança de horário, clique duplo, sem texto, duplicata e Lembrete inexistente
+- [x] `LembreteStore` (singleton) grava em `Lembretes/` na raiz do Vault, criando a pasta, com o nome `yyyy-MM-dd HHmm - <título>.md` pela data de criação, as mesmas regras de título e sanitização da Nota e sufixo ` (2)`… em colisão
+- [x] Frontmatter exatamente no formato da spec (`created`, `source`, `telegram_message_id`, `status`, `remind_at`, `tentativas`, `proxima_tentativa`), seguido de uma linha em branco e do texto após `/lembrete `, em UTF-8 sem BOM
+- [x] O teclado inline tem `+15m`, `+30m`, `+1h`, `Hoje 20:00` (só antes das 20:00 em Lisboa) e `Amanhã 09:00`, com `callback_data` no formato `lem:<messageId>:<escolha>` e no máximo 64 bytes
+- [x] O clique calcula o horário pelo `TimeProvider`: relativos a partir do clique, absolutos em `Europe/Lisbon`. `Hoje 20:00` clicado depois das 20:00 responde com o toast "Esse horário já passou" e não muda nada
+- [x] A troca para `pendente` é atômica (arquivo temporário + `File.Replace`) e serializada por um `SemaphoreSlim`, conferindo o status atual antes de gravar
+- [x] A confirmação edita a mensagem dos botões para "⏰ Lembrete agendado para <ddd dd/MM> às <HH:mm>", com só o botão `Cancelar`, e responde ao callback
+- [x] Um clique num Lembrete que já não está `aguardando_horario` responde com o toast "Esse Lembrete já foi agendado". Um Lembrete não encontrado responde "Esse Lembrete não existe mais"
+- [x] `/lembrete` sem texto (inclusive `/lembrete@bot`) responde "Use /lembrete <texto>"
+- [x] Um `/lembrete` reprocessado (mesmo `telegram_message_id`) não cria outro arquivo e reenvia o teclado ou a confirmação, conforme o status
+- [x] O texto do Lembrete não vira Nota, não ganha Categorias e não cria Hub
+- [x] Testes do handler com `FakeTimeProvider` e Vault temporário: frontmatter exato nos dois estados, os cinco atalhos, teclado com e sem `Hoje 20:00`, `Amanhã 09:00` no dia da mudança de horário, clique duplo, sem texto, duplicata e Lembrete inexistente
+
+## Comments
+
+Concluída: 181 testes passam (35 novos, todos no handler). Decisões e pontos que a revisão levantou:
+- **Refatoração prévia (sem mudar comportamento):** a gravação "nunca sobrescreve" do `InboxStore` virou `VaultFiles.WriteNewFileAsync` (devolve o caminho), o delimitador `---` virou `VaultFiles.FrontmatterDelimiter`, e `FusoLisboa` ganhou `ToLisbon`, `At` (hora de parede de Lisboa com o offset do dia) e `Iso`. O `NotaComposer` passou a usá-los, e o `TitleFrom` ficou `internal` para o Lembrete reaproveitar título e sanitização.
+- **Textos que a spec não definia:** "⏰ Quando devo te lembrar?" (acima dos botões) e "❌ Erro ao salvar lembrete" (resposta e toast quando a gravação falha; sem retentativas, ao contrário da Nota).
+- **Ordem das checagens no clique:** primeiro existe?, depois ainda aguarda horário?, e só então o horário já passou? Assim um botão velho num Lembrete já agendado diz "já foi agendado" mesmo depois das 20:00. A regra "nunca agendar no passado" é geral (`remindAt <= now`), não só do `Hoje 20:00`.
+- **Leitura que falha:** se um arquivo de `Lembretes/` não pôde ser lido (o Obsidian pode estar segurando-o) e o Lembrete não aparece entre os outros, a busca falha em vez de concluir que ele não existe. Isso evita um segundo arquivo para o mesmo `telegram_message_id` e um "não existe mais" enganoso. A resposta é o erro de gravação.
+- **Reescrita coerente com a leitura:** o leitor e o reescritor aceitam o mesmo `---` com espaços no fim, e uma chave que o usuário apagou (`remind_at:`) é recriada antes do `---` final, preservando CRLF.
+- **Cultura:** `dd/MM` e `HH:mm` do texto de confirmação usam `InvariantCulture`; os dias da semana são uma lista fixa (`seg`, `ter`…), sem depender da cultura do processo.
+- **`FakeTimeProvider` não volta no tempo:** o caso do início do horário de verão usa 2027-03-27 (o relógio de teste começa em 2026-10-08).
+- **Para o ticket 03:** `remind_at` sem offset (editado à mão) hoje é interpretado no fuso da máquina; o disparo deve tratá-lo como hora de Lisboa. O `TimeProvider` ainda não chega ao `NotaComposer` (ele só usa a data da mensagem).
+- **Não tratado:** uma edição feita no Obsidian entre a leitura e a troca do arquivo se perde (janela de milissegundos, e o lock em memória não a cobre). Cada `/lembrete` e cada clique relê `Lembretes/` inteira (aceitável para dezenas de arquivos). O handler recebe `vaultPath` e também o `LembreteStore`, que tem o seu: os dois vêm da mesma configuração.
+- **Validar à mão no Telegram (celular e Desktop):** a edição da mensagem dos botões e o toast dependem do worker, que não tem teste automatizado.

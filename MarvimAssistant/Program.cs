@@ -33,10 +33,15 @@ builder.Services.AddSingleton<ITelegramBotClient>(sp =>
 
 builder.Services.AddSingleton(TimeProvider.System);
 
+builder.Services.AddSingleton(sp => new LembreteStore(
+    sp.GetRequiredService<IOptions<VaultOptions>>().Value.Path,
+    sp.GetRequiredService<ILogger<LembreteStore>>()));
+
 builder.Services.AddSingleton(sp => new TelegramUpdateHandler(
     sp.GetRequiredService<IOptions<TelegramOptions>>().Value.AllowedUserId,
     sp.GetRequiredService<IOptions<VaultOptions>>().Value.Path,
     sp.GetRequiredService<ILogger<TelegramUpdateHandler>>(),
+    sp.GetRequiredService<LembreteStore>(),
     sp.GetRequiredService<TimeProvider>()));
 
 builder.Services.AddHostedService<TelegramPollingWorker>();

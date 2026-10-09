@@ -7,6 +7,10 @@ public static class VaultFiles
 {
     public const string InboxFolder = "inbox";
     public const string HubsFolder = "Hubs";
+    public const string LembretesFolder = "Lembretes";
+
+    /// <summary>A linha que abre e fecha o frontmatter YAML de uma nota.</summary>
+    public const string FrontmatterDelimiter = "---";
 
     /// <summary>A nota, dentro da pasta de Hubs, onde o usuário define os Apelidos. O Marvim nunca a escreve.</summary>
     public const string ApelidosFileName = "_apelidos.md";
@@ -25,6 +29,41 @@ public static class VaultFiles
     /// <summary>Falhas esperadas ao mexer em arquivos: disco, permissão, ou um nome que o sistema não aceita.</summary>
     public static bool IsFileSystemError(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
+
+    /// <summary>Grava um arquivo novo sem nunca sobrescrever outro: se o nome já existe, tenta " (2)", " (3)"… Devolve o caminho gravado.</summary>
+    public static async Task<string> WriteNewFileAsync(string directory, string fileStem, string content, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var suffix = attempt == 1 ? "" : $" ({attempt})";
+            var path = Path.Combine(directory, $"{fileStem}{suffix}.md");
+            FileStream stream;
+            try
+            {
+                stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+            }
+            catch (IOException) when (File.Exists(path))
+            {
+                continue; // Nome já ocupado: tenta o próximo sufixo.
+            }
+
+            try
+            {
+                await using (stream)
+                {
+                    await using var writer = new StreamWriter(stream, Utf8NoBom);
+                    await writer.WriteAsync(content.AsMemory(), ct);
+                }
+
+                return path;
+            }
+            catch
+            {
+                DeleteQuietly(path); // Não deixa um arquivo parcial que a próxima tentativa tomaria por colisão.
+                throw;
+            }
+        }
+    }
 
     /// <summary>Apaga o arquivo se der; o erro original é o que importa, então falhas aqui são ignoradas.</summary>
     public static void DeleteQuietly(string path)
