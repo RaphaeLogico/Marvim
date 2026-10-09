@@ -31,3 +31,7 @@ _Avoid_: índice, MOC, nota-mãe, nota de categoria
 **Apelido**:
 O nome definido pelo usuário para o Hub de uma Categoria quando o nome digitado não serve (por exemplo `financas` → Finanças).
 _Avoid_: alias, mapeamento, sinônimo
+
+**Lembrete**:
+Um aviso que o Marvim envia no Telegram num horário escolhido pelo usuário, criado pelo comando `/lembrete`. Fica como nota na pasta `Lembretes/` do Vault, não é uma Nota e não tem Categorias. Passa pelos estados `aguardando_horario` (criado, sem horário escolhido), `pendente` (com horário, ainda não enviado), `enviado`, `cancelado` e `falhou` (o Telegram recusou o envio de vez).
+_Avoid_: alarme, agendamento, tarefa, notificação
