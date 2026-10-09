@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 
 namespace MarvimAssistant;
 
@@ -6,6 +7,8 @@ namespace MarvimAssistant;
 public static class FusoLisboa
 {
     public static TimeZoneInfo Zone { get; } = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+
+    private static readonly Regex TrailingOffset = new(@"\d{2}:\d{2}(:\d{2}(\.\d+)?)?\s*(Z|[+-]\d{2}(:?\d{2})?)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static DateTimeOffset ToLisbon(DateTimeOffset moment) => TimeZoneInfo.ConvertTime(moment, Zone);
 
@@ -17,6 +20,25 @@ public static class FusoLisboa
     {
         var wallClock = date.ToDateTime(time, DateTimeKind.Unspecified);
         return new DateTimeOffset(wallClock, Zone.GetUtcOffset(wallClock));
+    }
+
+    /// <summary>
+    /// Lê uma data e hora escrita num Lembrete. Com offset (<c>...+01:00</c> ou <c>Z</c>) vale o offset; sem ele
+    /// (como o Obsidian grava uma propriedade de data e hora: <c>2026-10-08T14:00</c>) é a hora de parede de Lisboa.
+    /// </summary>
+    public static bool TryParse(string text, out DateTimeOffset moment)
+    {
+        if (TrailingOffset.IsMatch(text))
+            return DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out moment);
+
+        if (DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var wallClock))
+        {
+            moment = new DateTimeOffset(wallClock, Zone.GetUtcOffset(wallClock));
+            return true;
+        }
+
+        moment = default;
+        return false;
     }
 
     /// <summary>ISO 8601 com offset, como o Obsidian e o Dataview leem: <c>2026-10-08T14:32:05+01:00</c>.</summary>

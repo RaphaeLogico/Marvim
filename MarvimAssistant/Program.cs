@@ -44,7 +44,14 @@ builder.Services.AddSingleton(sp => new TelegramUpdateHandler(
     sp.GetRequiredService<LembreteStore>(),
     sp.GetRequiredService<TimeProvider>()));
 
+builder.Services.AddSingleton<IEnvioDeLembrete>(sp => new TelegramEnvioDeLembrete(
+    sp.GetRequiredService<ITelegramBotClient>(),
+    sp.GetRequiredService<IOptions<TelegramOptions>>().Value.AllowedUserId));
+
+builder.Services.AddSingleton<DisparoDeLembretes>();
+
 builder.Services.AddHostedService<TelegramPollingWorker>();
+builder.Services.AddHostedService<LembretesWorker>();
 
 builder.Build().Run();
 return 0;

@@ -47,7 +47,7 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
             var fileStem = title.Length > 0 ? $"{datePrefix} - {title}" : datePrefix;
 
             var path = await VaultFiles.WriteNewFileAsync(folder, fileStem, Render(messageId, created, text), ct);
-            return new Lembrete(messageId, LembreteStatus.AguardandoHorario, null, path);
+            return new Lembrete(messageId, LembreteStatus.AguardandoHorario, null, path, text);
         }
         finally
         {
@@ -81,6 +81,87 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
                 [RemindAtKey] = FusoLisboa.Iso(remindAt),
             }, ct);
             return ResultadoDoAgendamento.Agendado;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Os Lembretes <see cref="LembreteStatus.Pendente"/> cujo horário já chegou, do mais antigo para o mais novo.
+    /// Um arquivo ilegível ou inválido é ignorado, com aviso: não pode travar o disparo dos outros.
+    /// </summary>
+    public async Task<IReadOnlyList<Lembrete>> ListDueAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var folder = Path.Combine(vaultPath, VaultFiles.LembretesFolder);
+            if (!Directory.Exists(folder))
+                return [];
+
+            var due = new List<Lembrete>();
+            foreach (var file in Directory.EnumerateFiles(folder, "*.md"))
+            {
+                try
+                {
+                    if (TryRead(file) is { Status: LembreteStatus.Pendente, RemindAt: { } remindAt } lembrete && remindAt <= now)
+                        due.Add(lembrete);
+                }
+                catch (Exception ex) when (VaultFiles.IsFileSystemError(ex))
+                {
+                    logger.LogWarning(ex, "Não foi possível ler o Lembrete {File}; fica para o próximo ciclo", file);
+                }
+            }
+
+            return due.OrderBy(l => l.RemindAt).ThenBy(l => l.MessageId).ToList();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Relê o Lembrete no disco, logo antes de enviá-lo: devolve o que está no arquivo agora se ele ainda é
+    /// <see cref="LembreteStatus.Pendente"/> e já venceu, ou null se o usuário o cancelou, adiou ou apagou.
+    /// </summary>
+    public async Task<Lembrete?> ReloadDueAsync(Lembrete lembrete, DateTimeOffset now, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            return File.Exists(lembrete.Path)
+                && TryRead(lembrete.Path) is { Status: LembreteStatus.Pendente, RemindAt: { } remindAt } current
+                && remindAt <= now
+                    ? current
+                    : null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Marca como <see cref="LembreteStatus.Enviado"/> um Lembrete que acabou de ser enviado, se no arquivo ele ainda
+    /// está <see cref="LembreteStatus.Pendente"/>. Se o usuário o cancelou enquanto o envio acontecia, o arquivo fica
+    /// como o usuário deixou e o resultado é false.
+    /// </summary>
+    public async Task<bool> MarkSentAsync(Lembrete lembrete, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (TryRead(lembrete.Path) is not { Status: LembreteStatus.Pendente })
+                return false;
+
+            await RewriteFrontmatterAsync(lembrete.Path, new Dictionary<string, string>
+            {
+                [StatusKey] = LembreteStatus.Enviado.ToText(),
+            }, ct);
+            return true;
         }
         finally
         {
@@ -129,9 +210,12 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
 
     private Lembrete? TryRead(string file)
     {
-        var properties = ReadFrontmatter(file);
-        if (properties is null
-            || !properties.TryGetValue(MessageIdKey, out var rawId) || !int.TryParse(rawId, CultureInfo.InvariantCulture, out var messageId))
+        if (ReadFile(file) is not { } parts)
+            return null; // Não começa com frontmatter: nota qualquer na pasta.
+
+        var (properties, body) = parts;
+
+        if (!properties.TryGetValue(MessageIdKey, out var rawId) || !int.TryParse(rawId, CultureInfo.InvariantCulture, out var messageId))
             return null; // Não é um Lembrete do Marvim: nota qualquer na pasta.
 
         if (!properties.TryGetValue(StatusKey, out var rawStatus) || !LembreteStatusText.TryParse(rawStatus, out var status))
@@ -143,7 +227,7 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
         DateTimeOffset? remindAt = null;
         if (properties.TryGetValue(RemindAtKey, out var rawRemindAt) && rawRemindAt.Length > 0)
         {
-            if (!DateTimeOffset.TryParse(rawRemindAt, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            if (!FusoLisboa.TryParse(rawRemindAt, out var parsed))
             {
                 logger.LogWarning("Lembrete ignorado, remind_at inválido em {File}: {RemindAt}", file, rawRemindAt);
                 return null;
@@ -152,31 +236,28 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
             remindAt = parsed;
         }
 
-        return new Lembrete(messageId, status, remindAt, file);
+        return new Lembrete(messageId, status, remindAt, file, body);
     }
 
-    /// <summary>As propriedades do frontmatter (<c>chave: valor</c>), ou null se o arquivo não começa com um.</summary>
-    private static Dictionary<string, string>? ReadFrontmatter(string file)
+    /// <summary>
+    /// As propriedades do frontmatter (<c>chave: valor</c>) e o texto que vem depois dele, ou null se o arquivo
+    /// não começa com um frontmatter fechado.
+    /// </summary>
+    private static (Dictionary<string, string> Properties, string Body)? ReadFile(string file)
     {
-        var properties = new Dictionary<string, string>(StringComparer.Ordinal);
-        var insideFrontmatter = false;
-        foreach (var line in File.ReadLines(file))
-        {
-            if (!insideFrontmatter)
-            {
-                if (line.TrimEnd() != VaultFiles.FrontmatterDelimiter)
-                    return null;
+        var lines = File.ReadAllText(file).Split('\n');
+        if (lines[0].TrimEnd() != VaultFiles.FrontmatterDelimiter)
+            return null;
 
-                insideFrontmatter = true;
-            }
-            else if (line.TrimEnd() == VaultFiles.FrontmatterDelimiter)
-            {
-                return properties;
-            }
-            else if (line.IndexOf(':') is var colon and > 0)
-            {
+        var properties = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 1; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            if (line.TrimEnd() == VaultFiles.FrontmatterDelimiter)
+                return (properties, string.Join('\n', lines[(i + 1)..]).Trim());
+
+            if (line.IndexOf(':') is var colon and > 0)
                 properties[line[..colon].Trim()] = line[(colon + 1)..].Trim();
-            }
         }
 
         return null; // Frontmatter nunca fechado.

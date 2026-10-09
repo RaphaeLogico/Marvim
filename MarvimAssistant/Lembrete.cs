@@ -11,7 +11,7 @@ public enum LembreteStatus
 }
 
 /// <summary>Um Lembrete como está gravado no Vault: o <paramref name="Path"/> é o arquivo, que é a fonte da verdade.</summary>
-public sealed record Lembrete(int MessageId, LembreteStatus Status, DateTimeOffset? RemindAt, string Path);
+public sealed record Lembrete(int MessageId, LembreteStatus Status, DateTimeOffset? RemindAt, string Path, string Texto);
 
 /// <summary>Como cada <see cref="LembreteStatus"/> aparece no <c>status:</c> do frontmatter.</summary>
 public static class LembreteStatusText
