@@ -13,7 +13,7 @@ public sealed class TelegramPollingWorker(
     TelegramUpdateHandler handler,
     ILogger<TelegramPollingWorker> logger) : BackgroundService
 {
-    private static readonly UpdateType[] AllowedUpdates = [UpdateType.Message];
+    private static readonly UpdateType[] AllowedUpdates = [UpdateType.Message, UpdateType.CallbackQuery];
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -43,8 +43,7 @@ public sealed class TelegramPollingWorker(
                 try
                 {
                     var reply = await handler.HandleAsync(update, stoppingToken);
-                    if (reply is not null && update.Message is { } message)
-                        await bot.SendMessage(message.Chat.Id, reply, replyParameters: message.Id, cancellationToken: stoppingToken);
+                    await AplicarRespostaAsync(update, reply, stoppingToken);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -54,5 +53,27 @@ public sealed class TelegramPollingWorker(
                 offset = update.Id + 1;
             }
         }
+    }
+
+    /// <summary>
+    /// Traduz a <see cref="Resposta"/> em chamadas ao Telegram. O chat e a mensagem vêm do próprio update:
+    /// a resposta de texto vai para a mensagem que chegou, e a edição, para a mensagem em que o botão foi tocado.
+    /// O callback é respondido por último: uma falha dele ("query is too old", por exemplo) não pode impedir a edição.
+    /// </summary>
+    private async Task AplicarRespostaAsync(Update update, Resposta reply, CancellationToken ct)
+    {
+        if (reply.Edicao is { } edit)
+        {
+            if (update.CallbackQuery?.Message is { } edited)
+                await bot.EditMessageText(edited.Chat.Id, edited.Id, edit.Texto, replyMarkup: edit.Teclado, cancellationToken: ct);
+            else
+                logger.LogWarning("Edição descartada no update {UpdateId}: não há mensagem acessível para editar", update.Id);
+        }
+
+        if (reply.Envio is { } send && update.Message is { } origin)
+            await bot.SendMessage(origin.Chat.Id, send.Texto, replyParameters: origin.Id, replyMarkup: send.Teclado, cancellationToken: ct);
+
+        if (reply.Callback is { } callbackReply && update.CallbackQuery is { } callback)
+            await bot.AnswerCallbackQuery(callback.Id, callbackReply.Toast, cancellationToken: ct);
     }
 }

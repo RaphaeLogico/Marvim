@@ -11,7 +11,7 @@ public sealed partial class TelegramUpdateHandlerTests
     {
         var reply = await _handler.HandleAsync(TextUpdate("Pagar conta de luz #financas"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Financas · novo Hub: Financas", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Financas · novo Hub: Financas"), reply);
         Assert.Equal(
             "---\ntags: [hub]\n---\n\n# Financas\n",
             await File.ReadAllTextAsync(Path.Combine(HubsFolder, "Financas.md")));
@@ -22,7 +22,7 @@ public sealed partial class TelegramUpdateHandlerTests
     {
         var reply = await _handler.HandleAsync(TextUpdate("reunião #trabalho #familia"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Trabalho, Familia · novo Hub: Trabalho, Familia", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Trabalho, Familia · novo Hub: Trabalho, Familia"), reply);
         Assert.Equal(["Familia.md", "Trabalho.md"], Directory.GetFiles(HubsFolder).Select(f => Path.GetFileName(f)).Order().ToArray());
     }
 
@@ -36,7 +36,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("Pagar luz #Finanças"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Finanças", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Finanças"), reply);
         Assert.Equal(myContent, await File.ReadAllTextAsync(hubPath));
         Assert.Single(Directory.GetFiles(HubsFolder));
     }
@@ -53,7 +53,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("Pagar luz #Finanças"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Finanças", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Finanças"), reply);
         Assert.False(Directory.Exists(HubsFolder));
         Assert.Equal("minha nota", await File.ReadAllTextAsync(existingPath));
     }
@@ -66,7 +66,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("Pagar luz #financas"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Financas · novo Hub: Financas", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Financas · novo Hub: Financas"), reply);
         Assert.True(File.Exists(Path.Combine(HubsFolder, "Financas.md")));
     }
 
@@ -79,7 +79,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("teste #_apelidos"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · _apelidos", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · _apelidos"), reply);
         Assert.Equal("financas = Finanças\n", await File.ReadAllTextAsync(apelidosPath));
         Assert.Single(Directory.GetFiles(HubsFolder));
     }
@@ -92,7 +92,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("Pagar luz #financas"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Financas · novo Hub: Financas", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Financas · novo Hub: Financas"), reply);
     }
 
     [Theory]
@@ -109,7 +109,7 @@ public sealed partial class TelegramUpdateHandlerTests
         var reply = await _handler.HandleAsync(TextUpdate($"teste #{category}"), CancellationToken.None);
 
         var hubFileExists = File.Exists(Path.Combine(HubsFolder, $"{hubName}.md"));
-        Assert.Equal(hubFileExists, reply!.Contains("novo Hub"));
+        Assert.Equal(hubFileExists, reply.Envio!.Texto.Contains("novo Hub"));
         AssertNoteExists($"2026-10-08 1432 - teste.md");
     }
 
@@ -129,7 +129,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("Pagar luz #financas"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Financas", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Financas"), reply);
         AssertNoteExists("2026-10-08 1432 - Pagar luz.md");
     }
 
@@ -140,7 +140,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("Pagar luz #financas"), CancellationToken.None);
 
-        Assert.Equal("❌ Erro ao salvar nota", reply);
+        Assert.Equal(Resposta.Texto("❌ Erro ao salvar nota"), reply);
         Assert.False(Directory.Exists(HubsFolder));
     }
 
@@ -152,7 +152,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(update, CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Financas", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Financas"), reply);
         Assert.Single(InboxFiles());
         Assert.Single(Directory.GetFiles(HubsFolder));
     }
@@ -166,7 +166,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(update, CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Financas · novo Hub: Financas", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Financas · novo Hub: Financas"), reply);
         Assert.Single(InboxFiles());
         Assert.True(File.Exists(Path.Combine(HubsFolder, "Financas.md")));
     }

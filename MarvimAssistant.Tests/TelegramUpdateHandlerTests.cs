@@ -1,5 +1,6 @@
 using MarvimAssistant;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 
@@ -19,8 +20,10 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
         _handler = NewHandler(TimeSpan.Zero);
     }
 
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 10, 8, 13, 32, 5, TimeSpan.Zero));
+
     private TelegramUpdateHandler NewHandler(TimeSpan retryDelay) =>
-        new(AllowedUserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, retryDelay);
+        new(AllowedUserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, _clock, retryDelay);
 
     public void Dispose()
     {
@@ -75,7 +78,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     {
         var reply = await _handler.HandleAsync(TextUpdate("Comprar leite e pão"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada"), reply);
         var path = AssertNoteExists("2026-10-08 1432 - Comprar leite e.md");
         Assert.Equal(
             "---\ncreated: 2026-10-08T14:32:05+01:00\nsource: telegram\ntelegram_message_id: 1234\n---\n\nComprar leite e pão",
@@ -100,7 +103,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     {
         var reply = await _handler.HandleAsync(TextUpdate($"ab{forbidden}cd resto"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada"), reply);
         AssertNoteExists("2026-10-08 1432 - abcd resto.md");
     }
 
@@ -140,7 +143,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
         var reply = await _handler.HandleAsync(TextUpdate($"{firstWord} segunda"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada"), reply);
         AssertNoteExists($"2026-10-08 1432 - {new string('a', 59)}.md");
     }
 
@@ -169,7 +172,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     {
         var reply = await _handler.HandleAsync(TextUpdate(text), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada"), reply);
         AssertNoteExists("2026-10-08 1432.md");
     }
 
@@ -218,7 +221,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     {
         var reply = await _handler.HandleAsync(NonTextUpdate(configure), CancellationToken.None);
 
-        Assert.Equal("Por enquanto só aceito texto", reply);
+        Assert.Equal(Resposta.Texto("Por enquanto só aceito texto"), reply);
         Assert.Empty(InboxFiles());
     }
 
@@ -229,7 +232,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
         var reply = await _handler.HandleAsync(update, CancellationToken.None);
 
-        Assert.Null(reply);
+        Assert.Equal(Resposta.Nenhuma, reply);
     }
 
     [Fact]
@@ -239,7 +242,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
         var reply = await _handler.HandleAsync(update, CancellationToken.None);
 
-        Assert.Null(reply);
+        Assert.Equal(Resposta.Nenhuma, reply);
     }
 
     [Fact]
@@ -251,7 +254,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
         var reply = await _handler.HandleAsync(edited, CancellationToken.None);
 
-        Assert.Null(reply);
+        Assert.Equal(Resposta.Nenhuma, reply);
         var path = AssertNoteExists("2026-10-08 1432 - Comprar leite e.md");
         Assert.EndsWith("\n\nComprar leite e pão", await File.ReadAllTextAsync(path));
         Assert.Single(InboxFiles());
@@ -269,7 +272,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
         var reply = await _handler.HandleAsync(update, CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada"), reply);
         AssertNoteExists("2026-10-08 1432 - Mensagem encaminhada importante.md");
     }
 
@@ -280,7 +283,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     {
         var reply = await _handler.HandleAsync(TextUpdate(text), CancellationToken.None);
 
-        Assert.Equal("Marvim pronto. Mande um texto para criar uma nota", reply);
+        Assert.Equal(Resposta.Texto("Marvim pronto. Mande um texto para criar uma nota"), reply);
         Assert.Empty(InboxFiles());
     }
 
@@ -293,7 +296,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     {
         var reply = await _handler.HandleAsync(TextUpdate(text), CancellationToken.None);
 
-        Assert.Equal("Comando desconhecido", reply);
+        Assert.Equal(Resposta.Texto("Comando desconhecido"), reply);
         Assert.Empty(InboxFiles());
     }
 
@@ -302,7 +305,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     {
         var reply = await _handler.HandleAsync(TextUpdate("ver arquivo /etc/hosts"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada"), reply);
         AssertNoteExists("2026-10-08 1432 - ver arquivo etchosts.md");
     }
 
@@ -311,7 +314,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     {
         var reply = await _handler.HandleAsync(TextUpdate("/start", fromUserId: 999), CancellationToken.None);
 
-        Assert.Null(reply);
+        Assert.Equal(Resposta.Nenhuma, reply);
     }
 
     [Fact]
@@ -319,7 +322,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     {
         var reply = await _handler.HandleAsync(TextUpdate("Olá bot", fromUserId: 999), CancellationToken.None);
 
-        Assert.Null(reply);
+        Assert.Equal(Resposta.Nenhuma, reply);
         Assert.Empty(InboxFiles());
     }
 
@@ -328,7 +331,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     {
         var reply = await _handler.HandleAsync(TextUpdate("Olá grupo", chatType: ChatType.Group), CancellationToken.None);
 
-        Assert.Null(reply);
+        Assert.Equal(Resposta.Nenhuma, reply);
         Assert.Empty(InboxFiles());
     }
 
@@ -339,7 +342,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
         var reply = await _handler.HandleAsync(TextUpdate("Texto qualquer"), CancellationToken.None);
 
-        Assert.Equal("❌ Erro ao salvar nota", reply);
+        Assert.Equal(Resposta.Texto("❌ Erro ao salvar nota"), reply);
         Assert.False(Directory.Exists(_vault));
     }
 
@@ -351,7 +354,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
         var reply = await _handler.HandleAsync(update, CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada"), reply);
         Assert.Single(InboxFiles());
     }
 
@@ -363,7 +366,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
         var reply = await restarted.HandleAsync(TextUpdate("Comprar leite e pão", messageId: 55), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada"), reply);
         Assert.Single(InboxFiles());
     }
 
@@ -383,7 +386,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
         var reply = await _handler.HandleAsync(TextUpdate("segunda", messageId: 123), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada"), reply);
         Assert.Equal(2, InboxFiles().Length);
     }
 
@@ -395,7 +398,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
         var reply = await _handler.HandleAsync(TextUpdate("Comprar leite e pão"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada"), reply);
         AssertNoteExists("2026-10-08 1432 - Comprar leite e.md");
     }
 
@@ -407,7 +410,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
         var reply = await _handler.HandleAsync(TextUpdate("Comprar leite e pão"), CancellationToken.None);
 
-        Assert.Equal("❌ Erro ao salvar nota", reply);
+        Assert.Equal(Resposta.Texto("❌ Erro ao salvar nota"), reply);
     }
 
     [Fact]
@@ -423,7 +426,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
         var reply = await handler.HandleAsync(TextUpdate("Comprar leite e pão"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada"), reply);
         AssertNoteExists("2026-10-08 1432 - Comprar leite e.md");
     }
 

@@ -15,8 +15,6 @@ public static class NotaComposer
     private static readonly HashSet<string> YamlReservedWords =
         new(["true", "false", "null", "yes", "no", "on", "off", "y", "n", "nan", "inf"], StringComparer.Ordinal);
 
-    private static readonly TimeZoneInfo Lisbon = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
-
     /// <param name="loadApelidos">
     /// Entrega os Apelidos por chave de Categoria. Só é chamada quando o texto tem alguma hashtag,
     /// para que uma mensagem comum não custe uma leitura de disco.
@@ -74,7 +72,7 @@ public static class NotaComposer
         YamlReservedWords.Contains(key) || char.IsDigit(key[0]) || key[0] == '-' ? $"\"{key}\"" : key;
 
     private static DateTimeOffset ToLisbon(DateTime utc) =>
-        TimeZoneInfo.ConvertTime(new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)), Lisbon);
+        TimeZoneInfo.ConvertTime(new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)), FusoLisboa.Zone);
 
     private static string Render(
         int messageId, DateTimeOffset created, IReadOnlyList<Hashtag> hashtags, IReadOnlyList<string> hubNames, string text)

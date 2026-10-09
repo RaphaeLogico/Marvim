@@ -17,7 +17,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("Pagar luz #financas"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Finanças · novo Hub: Finanças", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Finanças · novo Hub: Finanças"), reply);
         var content = await ReadOnlyNotaAsync();
         Assert.Contains("tags: [financas]\n", content);
         Assert.Contains("categorias: [\"[[Finanças]]\"]\n", content);
@@ -36,7 +36,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate($"Pagar luz {hashtag}"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Finanças · novo Hub: Finanças", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Finanças · novo Hub: Finanças"), reply);
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("Pagar luz #financas"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Finanças · novo Hub: Finanças", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Finanças · novo Hub: Finanças"), reply);
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("ir à praia #viagem"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Viagem · novo Hub: Viagem", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Viagem · novo Hub: Viagem"), reply);
     }
 
     [Theory]
@@ -76,7 +76,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("ir à praia #viagem"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Viagem · novo Hub: Viagem", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Viagem · novo Hub: Viagem"), reply);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("Pagar luz #financas"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Finanças · novo Hub: Finanças", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Finanças · novo Hub: Finanças"), reply);
     }
 
     [Fact]
@@ -94,7 +94,7 @@ public sealed partial class TelegramUpdateHandlerTests
     {
         var reply = await _handler.HandleAsync(TextUpdate("ir à praia #viagem"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Viagem · novo Hub: Viagem", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Viagem · novo Hub: Viagem"), reply);
         Assert.False(File.Exists(ApelidosFile));
     }
 
@@ -105,7 +105,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("ir à praia #viagem #financas"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Viagem, Finanças · novo Hub: Viagem, Finanças", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Viagem, Finanças · novo Hub: Viagem, Finanças"), reply);
         var content = await ReadOnlyNotaAsync();
         Assert.Contains("tags: [viagem, financas]\n", content);
         Assert.Contains("categorias: [\"[[Viagem]]\", \"[[Finanças]]\"]\n", content);
@@ -131,7 +131,7 @@ public sealed partial class TelegramUpdateHandlerTests
             TextUpdate("#trab #barra #dois #ponto #colchete #semnome"), CancellationToken.None);
 
         Assert.Equal(
-            "✅ Nota criada · Trabalho, Barra, Dois, Ponto, Colchete, Semnome · novo Hub: Trabalho, Barra, Dois, Ponto, Colchete, Semnome",
+            Resposta.Texto("✅ Nota criada · Trabalho, Barra, Dois, Ponto, Colchete, Semnome · novo Hub: Trabalho, Barra, Dois, Ponto, Colchete, Semnome"),
             reply);
     }
 
@@ -143,8 +143,8 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var second = await _handler.HandleAsync(TextUpdate("segunda #financas", messageId: 2), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Financas · novo Hub: Financas", first);
-        Assert.Equal("✅ Nota criada · Finanças · novo Hub: Finanças", second);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Financas · novo Hub: Financas"), first);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Finanças · novo Hub: Finanças"), second);
         var hubFiles = Directory.GetFiles(HubsFolder).Select(f => Path.GetFileName(f)).OrderBy(n => n, StringComparer.Ordinal);
         Assert.Equal(["Financas.md", "Finanças.md", "_apelidos.md"], hubFiles);
     }
@@ -156,7 +156,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("#financas #dinheiro pagar luz"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Finanças · novo Hub: Finanças", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Finanças · novo Hub: Finanças"), reply);
         var content = await ReadOnlyNotaAsync();
         Assert.Contains("tags: [financas, dinheiro]\n", content);
         Assert.Contains("categorias: [\"[[Finanças]]\"]\n", content);
@@ -171,7 +171,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("Pagar luz #financas"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Finanças", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Finanças"), reply);
         Assert.False(File.Exists(Path.Combine(HubsFolder, "Finanças.md")));
         Assert.Equal(myHub, await File.ReadAllTextAsync(Path.Combine(_vault, "Finanças.md")));
     }
@@ -196,7 +196,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(TextUpdate("Pagar luz #financas"), CancellationToken.None);
 
-        Assert.Equal("✅ Nota criada · Financas · novo Hub: Financas", reply);
+        Assert.Equal(Resposta.Texto("✅ Nota criada · Financas · novo Hub: Financas"), reply);
         AssertNoteExists("2026-10-08 1432 - Pagar luz.md");
     }
 }

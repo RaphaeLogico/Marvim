@@ -31,10 +31,13 @@ builder.Services.Configure<VaultOptions>(builder.Configuration.GetSection(VaultO
 builder.Services.AddSingleton<ITelegramBotClient>(sp =>
     new TelegramBotClient(sp.GetRequiredService<IOptions<TelegramOptions>>().Value.BotToken));
 
+builder.Services.AddSingleton(TimeProvider.System);
+
 builder.Services.AddSingleton(sp => new TelegramUpdateHandler(
     sp.GetRequiredService<IOptions<TelegramOptions>>().Value.AllowedUserId,
     sp.GetRequiredService<IOptions<VaultOptions>>().Value.Path,
-    sp.GetRequiredService<ILogger<TelegramUpdateHandler>>()));
+    sp.GetRequiredService<ILogger<TelegramUpdateHandler>>(),
+    sp.GetRequiredService<TimeProvider>()));
 
 builder.Services.AddHostedService<TelegramPollingWorker>();
 

@@ -6,10 +6,12 @@ namespace MarvimAssistant;
 
 /// <summary>
 /// Decide o que fazer com uma atualização do Telegram: filtra quem e o que é aceito, responde aos
-/// comandos e entrega o texto para virar Nota. Devolve a resposta a enviar, ou null quando não há resposta.
+/// comandos e entrega o texto para virar Nota. Devolve a <see cref="Resposta"/> que o adaptador do Telegram
+/// deve executar, ou <see cref="Resposta.Nenhuma"/> quando não há o que fazer.
 /// </summary>
+/// <param name="timeProvider">O relógio, para as funções que dependem da hora de agora (ainda sem uso nas Notas, que usam a data da mensagem).</param>
 public sealed class TelegramUpdateHandler(
-    long allowedUserId, string vaultPath, ILogger<TelegramUpdateHandler> logger, TimeSpan? retryDelay = null)
+    long allowedUserId, string vaultPath, ILogger<TelegramUpdateHandler> logger, TimeProvider timeProvider, TimeSpan? retryDelay = null)
 {
     private const string StartCommand = "/start";
     private const string NoteCreatedReply = "✅ Nota criada";
@@ -18,6 +20,7 @@ public sealed class TelegramUpdateHandler(
     private const string UnknownCommandReply = "Comando desconhecido";
     private const string SaveFailedReply = "❌ Erro ao salvar nota";
 
+    private readonly TimeProvider _timeProvider = timeProvider; // Entra já na seam; os Lembretes (ticket 02) são os primeiros a precisar da hora de agora.
     private readonly InboxStore _inbox = new(vaultPath, logger, retryDelay);
     private readonly HubStore _hubs = new(vaultPath, logger);
     private readonly ApelidoStore _apelidos = new(vaultPath, logger);
@@ -27,32 +30,50 @@ public sealed class TelegramUpdateHandler(
     /// <see cref="OperationCanceledException"/> (o bot está sendo desligado): o worker não avança o offset,
     /// a mensagem é reprocessada na próxima partida e a detecção de duplicata evita uma segunda Nota.
     /// </remarks>
-    public async Task<string?> HandleAsync(Update update, CancellationToken ct)
+    public async Task<Resposta> HandleAsync(Update update, CancellationToken ct)
     {
+        if (update.CallbackQuery is { } callback)
+            return HandleCallback(callback);
+
         if (update.Message is not { } message)
-            return null;
+            return Resposta.Nenhuma;
 
         if (message.From?.Id != allowedUserId)
         {
             logger.LogWarning("Mensagem ignorada de usuário não autorizado {UserId}", message.From?.Id);
-            return null;
+            return Resposta.Nenhuma;
         }
 
         if (message.Chat.Type != ChatType.Private)
-            return null;
+            return Resposta.Nenhuma;
 
         if (message.Text is not { } text)
-            return TextOnlyReply;
+            return Resposta.Texto(TextOnlyReply);
 
         if (text.StartsWith('/'))
-            return ReplyToCommand(text);
+            return Resposta.Texto(ReplyToCommand(text));
 
         var nota = NotaComposer.Compose(message.Id, message.Date, text, _apelidos.Read);
         if (!await _inbox.SaveAsync(nota, ct))
-            return SaveFailedReply;
+            return Resposta.Texto(SaveFailedReply);
 
         var newHubs = _hubs.EnsureExist(nota.Categorias);
-        return ReplyForSavedNota(nota, newHubs);
+        return Resposta.Texto(ReplyForSavedNota(nota, newHubs));
+    }
+
+    /// <summary>
+    /// Toque num botão inline. Por ora nenhum botão tem ação: o usuário autorizado só tem o "carregando" encerrado,
+    /// e qualquer outro é ignorado.
+    /// </summary>
+    private Resposta HandleCallback(CallbackQuery callback)
+    {
+        if (callback.From.Id != allowedUserId)
+        {
+            logger.LogWarning("Callback ignorado de usuário não autorizado {UserId}", callback.From.Id);
+            return Resposta.Nenhuma;
+        }
+
+        return new Resposta(Callback: new RespostaDeCallback());
     }
 
     private static string ReplyForSavedNota(Nota nota, IReadOnlyList<string> newHubs)
