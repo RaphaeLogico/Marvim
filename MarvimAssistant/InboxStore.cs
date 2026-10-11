@@ -8,17 +8,14 @@ namespace MarvimAssistant;
 /// </summary>
 public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retryDelay = null)
 {
-    private const int MaxSaveAttempts = 3;
-    private static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromMilliseconds(500);
-
     /// <summary>
-    /// Tenta gravar a Nota até <see cref="MaxSaveAttempts"/> vezes. Devolve false se todas falharem,
+    /// Tenta gravar a Nota até <see cref="Retentativa.MaxAttempts"/> vezes. Devolve false se todas falharem,
     /// em vez de lançar, para que uma mensagem com erro permanente não trave as seguintes.
     /// <see cref="OperationCanceledException"/> é a única exceção deixada passar (o bot está sendo desligado).
     /// </summary>
     public async Task<bool> SaveAsync(Nota nota, CancellationToken ct)
     {
-        for (var attempt = 1; attempt <= MaxSaveAttempts; attempt++)
+        for (var attempt = 1; attempt <= Retentativa.MaxAttempts; attempt++)
         {
             try
             {
@@ -27,14 +24,14 @@ public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retry
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                if (attempt == MaxSaveAttempts)
+                if (attempt == Retentativa.MaxAttempts)
                 {
                     logger.LogError(ex, "Não foi possível salvar a mensagem {MessageId} depois de {Attempts} tentativas", nota.MessageId, attempt);
                     return false;
                 }
 
-                logger.LogWarning(ex, "Falha ao salvar a mensagem {MessageId} (tentativa {Attempt} de {Max})", nota.MessageId, attempt, MaxSaveAttempts);
-                await Task.Delay(retryDelay ?? DefaultRetryDelay, ct);
+                logger.LogWarning(ex, "Falha ao salvar a mensagem {MessageId} (tentativa {Attempt} de {Max})", nota.MessageId, attempt, Retentativa.MaxAttempts);
+                await Task.Delay(retryDelay ?? Retentativa.DefaultDelay, ct);
             }
         }
 

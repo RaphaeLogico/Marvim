@@ -7,12 +7,12 @@ public sealed partial class TelegramUpdateHandlerTests
     private static readonly byte[] OriginalPng = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x02];
 
     /// <summary>Uma imagem enviada "como arquivo": o Telegram a entrega como <c>Document</c>, sem recompressão.</summary>
-    private Update DocumentUpdate(string? fileName, string? mimeType, string? caption = null, int messageId = 1234)
+    private Update DocumentUpdate(string? fileName, string? mimeType, string? caption = null, int messageId = 1234, long? fileSize = 5_000_000)
     {
         _arquivos.With("doc-1", OriginalPng);
         var update = NonTextUpdate(m =>
         {
-            m.Document = new Document { FileId = "doc-1", FileUniqueId = "ud", FileName = fileName, MimeType = mimeType, FileSize = 5_000_000 };
+            m.Document = new Document { FileId = "doc-1", FileUniqueId = "ud", FileName = fileName, MimeType = mimeType, FileSize = fileSize };
             m.Caption = caption;
         });
         update.Message!.Id = messageId;

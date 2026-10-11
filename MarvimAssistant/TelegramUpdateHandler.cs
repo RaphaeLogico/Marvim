@@ -23,6 +23,8 @@ public sealed class TelegramUpdateHandler(
     private const string NoteCreatedReply = "✅ Nota criada";
     private const string UnsupportedContentReply = "Por enquanto só aceito texto e imagens";
     private const string ImageTitle = "Imagem";
+    private const string ImageTooBigReply = "❌ Imagem grande demais (máximo 20 MB)";
+    private const long MaxImageBytes = 20L * 1024 * 1024; // o limite de download dos bots do Telegram
     private const string WelcomeReply = "Marvim pronto. Mande um texto para criar uma nota ou use /lembrete <texto> para agendar um lembrete";
     private const string UnknownCommandReply = "Comando desconhecido";
     private const string SaveFailedReply = "❌ Erro ao salvar nota";
@@ -73,11 +75,14 @@ public sealed class TelegramUpdateHandler(
             return await HandlePickedTimeAsync(picked.Data, ct);
 
         if (message.Photo is { Length: > 0 } photos)
-            return await SaveImageAsync(message, LargestPhoto(photos).FileId, ExtensaoDeImagem.Photo, ct);
+        {
+            var photo = LargestPhoto(photos);
+            return await SaveImageAsync(message, photo.FileId, photo.FileSize, ExtensaoDeImagem.Photo, ct);
+        }
 
         // Uma imagem enviada "como arquivo" (sem recompressão) chega como documento.
         if (message.Document is { } document && ExtensaoDeImagem.IsImage(document.MimeType))
-            return await SaveImageAsync(message, document.FileId, ExtensaoDeImagem.For(document.FileName, document.MimeType!), ct);
+            return await SaveImageAsync(message, document.FileId, document.FileSize, ExtensaoDeImagem.For(document.FileName, document.MimeType!), ct);
 
         if (message.Text is not { } text)
             return Resposta.Texto(UnsupportedContentReply);
@@ -218,7 +223,7 @@ public sealed class TelegramUpdateHandler(
     /// Uma imagem vira uma Nota: a legenda faz o papel do texto e a imagem é guardada como Anexo, mostrado no fim da Nota.
     /// O Anexo é gravado antes da Nota (o link precisa do nome final dele) e é apagado se a Nota não puder ser gravada.
     /// </summary>
-    private async Task<Resposta> SaveImageAsync(Message message, string fileId, string extension, CancellationToken ct)
+    private async Task<Resposta> SaveImageAsync(Message message, string fileId, long? fileSize, string extension, CancellationToken ct)
     {
         var caption = message.Caption ?? "";
 
@@ -229,15 +234,24 @@ public sealed class TelegramUpdateHandler(
             return Resposta.Texto(ReplyForSavedNota(existing, _hubs.EnsureExist(existing.Categorias)));
         }
 
-        string anexo;
-        try
+        // O Telegram só deixa o bot baixar arquivos de até 20 MB: nem tenta.
+        if (fileSize > MaxImageBytes)
         {
-            var stem = NotaComposer.FileStemFor(message.Date, caption, ImageTitle);
-            anexo = await _anexos.SaveAsync(stem, extension, stream => arquivos.DownloadAsync(fileId, stream, ct), ct);
+            logger.LogWarning("Imagem da mensagem {MessageId} recusada: {Size} bytes passam do limite de {Max}", message.Id, fileSize, MaxImageBytes);
+            return Resposta.Texto(ImageTooBigReply);
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested)
+
+        var stem = NotaComposer.FileStemFor(message.Date, caption, ImageTitle);
+        var (anexo, error) = await SaveAttachmentWithRetriesAsync(message.Id, stem, fileId, extension, ct);
+        if (error is ArquivoGrandeDemaisException)
         {
-            logger.LogError(ex, "Não foi possível baixar a imagem da mensagem {MessageId}", message.Id);
+            logger.LogWarning(error, "O Telegram recusou a imagem da mensagem {MessageId} por tamanho", message.Id);
+            return Resposta.Texto(ImageTooBigReply);
+        }
+
+        if (anexo is null)
+        {
+            logger.LogError(error, "Não foi possível baixar a imagem da mensagem {MessageId}", message.Id);
             return Resposta.Texto(SaveFailedReply);
         }
 
@@ -265,6 +279,36 @@ public sealed class TelegramUpdateHandler(
     /// <summary>O maior tamanho que o Telegram mandou da foto (as versões menores são miniaturas); em empate de pixels, o maior arquivo.</summary>
     private static PhotoSize LargestPhoto(PhotoSize[] photos) =>
         photos.OrderByDescending(photo => (long)photo.Width * photo.Height).ThenByDescending(photo => photo.FileSize ?? 0).First();
+
+    /// <summary>
+    /// Baixa e grava o Anexo em até <see cref="Retentativa.MaxAttempts"/> tentativas, com o intervalo da Nota. Devolve o caminho,
+    /// ou o último erro se todas falharem. Um arquivo grande demais não é tentado de novo. Se o bot está sendo desligado, qualquer
+    /// falha vira cancelamento: o worker não avança o offset e a mensagem volta na próxima partida.
+    /// </summary>
+    private async Task<(string? Anexo, Exception? Error)> SaveAttachmentWithRetriesAsync(
+        int messageId, string stem, string fileId, string extension, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return (await _anexos.SaveAsync(stem, extension, stream => arquivos.DownloadAsync(fileId, stream, ct), ct), null);
+            }
+            catch (ArquivoGrandeDemaisException ex)
+            {
+                return (null, ex);
+            }
+            catch (Exception ex)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (attempt == Retentativa.MaxAttempts)
+                    return (null, ex);
+
+                logger.LogWarning(ex, "Falha ao baixar a imagem da mensagem {MessageId} (tentativa {Attempt} de {Max})", messageId, attempt, Retentativa.MaxAttempts);
+                await Task.Delay(retryDelay ?? Retentativa.DefaultDelay, ct);
+            }
+        }
+    }
 
     private static string ReplyForSavedNota(Nota nota, IReadOnlyList<string> newHubs)
     {

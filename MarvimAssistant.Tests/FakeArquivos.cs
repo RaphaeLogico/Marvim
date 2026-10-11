@@ -23,6 +23,9 @@ internal sealed class FakeArquivos : IArquivosDoTelegram
     /// <summary>Roda depois de o conteúdo ser escrito no destino (o download deu certo): pode, por exemplo, desligar o bot.</summary>
     public Action<string>? AfterDownload { get; set; }
 
+    /// <summary>Quando uma tentativa falha (<see cref="Failure"/>), escreve antes o primeiro byte: o download morreu no meio.</summary>
+    public bool WriteBeforeFailing { get; set; }
+
     public FakeArquivos With(string fileId, params byte[] content)
     {
         lock (_gate)
@@ -43,7 +46,12 @@ internal sealed class FakeArquivos : IArquivosDoTelegram
         }
 
         if (Failure?.Invoke(fileId, attempt) is { } failure)
+        {
+            if (WriteBeforeFailing)
+                await destination.WriteAsync(content.AsMemory(0, 1), ct);
+
             throw failure;
+        }
 
         await destination.WriteAsync(content, ct);
         AfterDownload?.Invoke(fileId);
