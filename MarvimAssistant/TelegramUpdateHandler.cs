@@ -21,7 +21,7 @@ public sealed class TelegramUpdateHandler(
     private const string StartCommand = "/start";
     private const string ReminderCommand = "/" + LembreteMensagens.CommandName;
     private const string NoteCreatedReply = "✅ Nota criada";
-    private const string TextOnlyReply = "Por enquanto só aceito texto";
+    private const string UnsupportedContentReply = "Por enquanto só aceito texto e imagens";
     private const string ImageTitle = "Imagem";
     private const string WelcomeReply = "Marvim pronto. Mande um texto para criar uma nota ou use /lembrete <texto> para agendar um lembrete";
     private const string UnknownCommandReply = "Comando desconhecido";
@@ -73,10 +73,14 @@ public sealed class TelegramUpdateHandler(
             return await HandlePickedTimeAsync(picked.Data, ct);
 
         if (message.Photo is { Length: > 0 } photos)
-            return await SaveImageAsync(message, LargestPhoto(photos).FileId, ".jpg", ct);
+            return await SaveImageAsync(message, LargestPhoto(photos).FileId, ExtensaoDeImagem.Photo, ct);
+
+        // Uma imagem enviada "como arquivo" (sem recompressão) chega como documento.
+        if (message.Document is { } document && ExtensaoDeImagem.IsImage(document.MimeType))
+            return await SaveImageAsync(message, document.FileId, ExtensaoDeImagem.For(document.FileName, document.MimeType!), ct);
 
         if (message.Text is not { } text)
-            return Resposta.Texto(TextOnlyReply);
+            return Resposta.Texto(UnsupportedContentReply);
 
         if (text.StartsWith('/'))
             return await HandleCommandAsync(message, text, ct);

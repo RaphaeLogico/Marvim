@@ -222,7 +222,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     {
         var reply = await _handler.HandleAsync(NonTextUpdate(configure), CancellationToken.None);
 
-        Assert.Equal(Resposta.Texto("Por enquanto só aceito texto"), reply);
+        Assert.Equal(Resposta.Texto("Por enquanto só aceito texto e imagens"), reply);
         Assert.Empty(InboxFiles());
     }
 
