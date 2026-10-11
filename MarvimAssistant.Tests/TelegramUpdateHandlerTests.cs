@@ -13,6 +13,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     private readonly string _vault;
     private readonly TelegramUpdateHandler _handler;
     private readonly LembreteStore _lembretes;
+    private readonly FakeArquivos _arquivos = new();
 
     public TelegramUpdateHandlerTests()
     {
@@ -25,7 +26,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 10, 8, 13, 32, 5, TimeSpan.Zero));
 
     private TelegramUpdateHandler NewHandler(TimeSpan retryDelay) =>
-        new(AllowedUserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, _lembretes, _clock, retryDelay);
+        new(AllowedUserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, _lembretes, _arquivos, _clock, retryDelay);
 
     public void Dispose()
     {
@@ -210,8 +211,6 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
     public static TheoryData<string, Action<Message>> MensagensSemTexto => new()
     {
-        { "foto", m => m.Photo = [new PhotoSize { FileId = "f", FileUniqueId = "u", Width = 1, Height = 1 }] },
-        { "foto com legenda", m => { m.Photo = [new PhotoSize { FileId = "f", FileUniqueId = "u", Width = 1, Height = 1 }]; m.Caption = "Minha legenda"; } },
         { "áudio de voz", m => m.Voice = new Voice { FileId = "f", FileUniqueId = "u", Duration = 1 } },
         { "sticker", m => m.Sticker = AnySticker() },
         { "arquivo", m => m.Document = new Document { FileId = "f", FileUniqueId = "u" } },

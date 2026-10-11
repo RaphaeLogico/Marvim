@@ -11,16 +11,18 @@ namespace MarvimAssistant;
 /// deve executar, ou <see cref="Resposta.Nenhuma"/> quando não há o que fazer.
 /// </summary>
 /// <param name="lembretes">O armazém de Lembretes, compartilhado com quem mais mexer neles (o lock é dele).</param>
+/// <param name="arquivos">O download dos arquivos que o usuário manda (as imagens das Notas).</param>
 /// <param name="timeProvider">O relógio: os horários dos Lembretes saem da hora de agora (as Notas usam a data da mensagem).</param>
 /// <param name="miniAppUrl">A página do seletor de data e hora (Mini App), em HTTPS. Sem ela o bot oferece só os atalhos de horário.</param>
 public sealed class TelegramUpdateHandler(
-    long allowedUserId, string vaultPath, ILogger<TelegramUpdateHandler> logger, LembreteStore lembretes, TimeProvider timeProvider, TimeSpan? retryDelay = null,
+    long allowedUserId, string vaultPath, ILogger<TelegramUpdateHandler> logger, LembreteStore lembretes, IArquivosDoTelegram arquivos, TimeProvider timeProvider, TimeSpan? retryDelay = null,
     string? miniAppUrl = null)
 {
     private const string StartCommand = "/start";
     private const string ReminderCommand = "/" + LembreteMensagens.CommandName;
     private const string NoteCreatedReply = "✅ Nota criada";
     private const string TextOnlyReply = "Por enquanto só aceito texto";
+    private const string ImageTitle = "Imagem";
     private const string WelcomeReply = "Marvim pronto. Mande um texto para criar uma nota ou use /lembrete <texto> para agendar um lembrete";
     private const string UnknownCommandReply = "Comando desconhecido";
     private const string SaveFailedReply = "❌ Erro ao salvar nota";
@@ -43,6 +45,7 @@ public sealed class TelegramUpdateHandler(
     private readonly InboxStore _inbox = new(vaultPath, logger, retryDelay);
     private readonly HubStore _hubs = new(vaultPath, logger);
     private readonly ApelidoStore _apelidos = new(vaultPath, logger);
+    private readonly AnexoStore _anexos = new(vaultPath);
 
     /// <remarks>
     /// Não lança por falhas de gravação: elas viram a resposta de erro. A única exceção deliberada é
@@ -68,6 +71,9 @@ public sealed class TelegramUpdateHandler(
 
         if (message.WebAppData is { } picked)
             return await HandlePickedTimeAsync(picked.Data, ct);
+
+        if (message.Photo is { Length: > 0 } photos)
+            return await SaveImageAsync(message, LargestPhoto(photos).FileId, ".jpg", ct);
 
         if (message.Text is not { } text)
             return Resposta.Texto(TextOnlyReply);
@@ -203,6 +209,58 @@ public sealed class TelegramUpdateHandler(
             _ => Toast(ReminderNotFoundReply),
         };
     }
+
+    /// <summary>
+    /// Uma imagem vira uma Nota: a legenda faz o papel do texto e a imagem é guardada como Anexo, mostrado no fim da Nota.
+    /// O Anexo é gravado antes da Nota (o link precisa do nome final dele) e é apagado se a Nota não puder ser gravada.
+    /// </summary>
+    private async Task<Resposta> SaveImageAsync(Message message, string fileId, string extension, CancellationToken ct)
+    {
+        var caption = message.Caption ?? "";
+
+        // Uma mensagem reprocessada depois de uma queda: a Nota já existe, então não baixa nem grava de novo.
+        if (_inbox.Exists(message.Id))
+        {
+            var existing = NotaComposer.Compose(message.Id, message.Date, caption, _apelidos.Read, ImageTitle);
+            return Resposta.Texto(ReplyForSavedNota(existing, _hubs.EnsureExist(existing.Categorias)));
+        }
+
+        string anexo;
+        try
+        {
+            var stem = NotaComposer.FileStemFor(message.Date, caption, ImageTitle);
+            anexo = await _anexos.SaveAsync(stem, extension, stream => arquivos.DownloadAsync(fileId, stream, ct), ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Não foi possível baixar a imagem da mensagem {MessageId}", message.Id);
+            return Resposta.Texto(SaveFailedReply);
+        }
+
+        var nota = NotaComposer.Compose(message.Id, message.Date, caption, _apelidos.Read, ImageTitle, [anexo]);
+        bool saved;
+        try
+        {
+            saved = await _inbox.SaveAsync(nota, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            _anexos.DeleteQuietly(anexo); // O bot está sendo desligado; a mensagem volta na próxima partida.
+            throw;
+        }
+
+        if (!saved)
+        {
+            _anexos.DeleteQuietly(anexo);
+            return Resposta.Texto(SaveFailedReply);
+        }
+
+        return Resposta.Texto(ReplyForSavedNota(nota, _hubs.EnsureExist(nota.Categorias)));
+    }
+
+    /// <summary>O maior tamanho que o Telegram mandou da foto (as versões menores são miniaturas); em empate de pixels, o maior arquivo.</summary>
+    private static PhotoSize LargestPhoto(PhotoSize[] photos) =>
+        photos.OrderByDescending(photo => (long)photo.Width * photo.Height).ThenByDescending(photo => photo.FileSize ?? 0).First();
 
     private static string ReplyForSavedNota(Nota nota, IReadOnlyList<string> newHubs)
     {

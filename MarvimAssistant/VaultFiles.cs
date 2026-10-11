@@ -8,6 +8,7 @@ public static class VaultFiles
     public const string InboxFolder = "inbox";
     public const string HubsFolder = "Hubs";
     public const string LembretesFolder = "Lembretes";
+    public const string AnexosFolder = "Anexos";
 
     /// <summary>A linha que abre e fecha o frontmatter YAML de uma nota.</summary>
     public const string FrontmatterDelimiter = "---";
@@ -30,13 +31,27 @@ public static class VaultFiles
     public static bool IsFileSystemError(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
 
-    /// <summary>Grava um arquivo novo sem nunca sobrescrever outro: se o nome já existe, tenta " (2)", " (3)"… Devolve o caminho gravado.</summary>
-    public static async Task<string> WriteNewFileAsync(string directory, string fileStem, string content, CancellationToken ct)
+    /// <summary>Grava um texto num arquivo Markdown novo, sem nunca sobrescrever outro. Devolve o caminho gravado. Ver <see cref="WriteNewFileAsync(string, string, string, Func{Stream, Task}, CancellationToken)"/>.</summary>
+    public static Task<string> WriteNewFileAsync(string directory, string fileStem, string content, CancellationToken ct) =>
+        WriteNewFileAsync(directory, fileStem, ".md", async stream =>
+        {
+            await using var writer = new StreamWriter(stream, Utf8NoBom, leaveOpen: true);
+            await writer.WriteAsync(content.AsMemory(), ct);
+        }, ct);
+
+    /// <summary>
+    /// Grava um arquivo novo sem nunca sobrescrever outro: se o nome já existe, tenta " (2)", " (3)"… O conteúdo é
+    /// escrito por <paramref name="write"/>. Se a escrita falhar (ou for cancelada), o arquivo parcial é apagado.
+    /// Devolve o caminho gravado.
+    /// </summary>
+    public static async Task<string> WriteNewFileAsync(
+        string directory, string fileStem, string extension, Func<Stream, Task> write, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
+            ct.ThrowIfCancellationRequested();
             var suffix = attempt == 1 ? "" : $" ({attempt})";
-            var path = Path.Combine(directory, $"{fileStem}{suffix}.md");
+            var path = Path.Combine(directory, $"{fileStem}{suffix}{extension}");
             FileStream stream;
             try
             {
@@ -50,10 +65,7 @@ public static class VaultFiles
             try
             {
                 await using (stream)
-                {
-                    await using var writer = new StreamWriter(stream, Utf8NoBom);
-                    await writer.WriteAsync(content.AsMemory(), ct);
-                }
+                    await write(stream);
 
                 return path;
             }

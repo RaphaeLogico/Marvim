@@ -10,7 +10,7 @@ public sealed partial class TelegramUpdateHandlerTests
     private const string MiniAppUrl = "https://rapha.github.io/marvim-miniapp/";
 
     private TelegramUpdateHandler MiniAppHandler(string url = MiniAppUrl) =>
-        new(AllowedUserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, _lembretes, _clock, TimeSpan.Zero, url);
+        new(AllowedUserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, _lembretes, _arquivos, _clock, TimeSpan.Zero, url);
 
     private static Update WebAppUpdate(string data, long fromUserId = AllowedUserId, ChatType chatType = ChatType.Private) =>
         NonTextUpdate(message => message.WebAppData = new WebAppData { Data = data, ButtonText = "📅 Escolher data e hora" }, fromUserId, chatType);

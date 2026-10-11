@@ -18,13 +18,14 @@ public static class NotaComposer
     /// Entrega os Apelidos por chave de Categoria. Só é chamada quando o texto tem alguma hashtag,
     /// para que uma mensagem comum não custe uma leitura de disco.
     /// </param>
+    /// <param name="fallbackTitle">O título quando o texto não dá nenhum (uma imagem sem legenda): vazio, o nome do arquivo é só a data.</param>
+    /// <param name="anexos">Os Anexos (caminhos a partir da raiz do Vault) mostrados no fim da Nota, um <c>![[…]]</c> por linha, na ordem dada.</param>
     public static Nota Compose(
-        int messageId, DateTime utcDate, string text, Func<IReadOnlyDictionary<string, string>> loadApelidos)
+        int messageId, DateTime utcDate, string text, Func<IReadOnlyDictionary<string, string>> loadApelidos,
+        string fallbackTitle = "", IReadOnlyList<string>? anexos = null)
     {
         var created = FusoLisboa.ToLisbon(utcDate);
-        var title = TitleFrom(text);
-        var datePrefix = $"{created:yyyy-MM-dd HHmm}";
-        var fileStem = title.Length > 0 ? $"{datePrefix} - {title}" : datePrefix;
+        var fileStem = FileStemFor(utcDate, text, fallbackTitle);
 
         var hashtags = Hashtag.ExtractAll(text);
         var apelidos = hashtags.Count > 0 ? loadApelidos() : ApelidoStore.None;
@@ -34,7 +35,21 @@ public static class NotaComposer
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        return new Nota(messageId, fileStem, Render(messageId, created, hashtags, hubNames, text), hubNames);
+        return new Nota(messageId, fileStem, Render(messageId, created, hashtags, hubNames, text, anexos ?? []), hubNames);
+    }
+
+    /// <summary>
+    /// O nome-base do arquivo da Nota (sem extensão): a data e hora em Lisboa e o título. Um Anexo usa o mesmo nome-base.
+    /// Sem título (texto vazio, só Hashtags ou só caracteres proibidos), usa <paramref name="fallbackTitle"/>; sem ele, só a data.
+    /// </summary>
+    public static string FileStemFor(DateTime utcDate, string text, string fallbackTitle = "")
+    {
+        var title = TitleFrom(text);
+        if (title.Length == 0)
+            title = fallbackTitle;
+
+        var datePrefix = $"{FusoLisboa.ToLisbon(utcDate):yyyy-MM-dd HHmm}";
+        return title.Length > 0 ? $"{datePrefix} - {title}" : datePrefix;
     }
 
     /// <summary>
@@ -71,7 +86,8 @@ public static class NotaComposer
         YamlReservedWords.Contains(key) || char.IsDigit(key[0]) || key[0] == '-' ? $"\"{key}\"" : key;
 
     private static string Render(
-        int messageId, DateTimeOffset created, IReadOnlyList<Hashtag> hashtags, IReadOnlyList<string> hubNames, string text)
+        int messageId, DateTimeOffset created, IReadOnlyList<Hashtag> hashtags, IReadOnlyList<string> hubNames, string text,
+        IReadOnlyList<string> anexos)
     {
         var frontmatter = new StringBuilder("---\n")
             .Append($"created: {FusoLisboa.Iso(created)}\n")
@@ -84,6 +100,16 @@ public static class NotaComposer
             frontmatter.Append($"categorias: [{string.Join(", ", hubNames.Select(name => $"\"[[{name}]]\""))}]\n");
         }
 
-        return frontmatter.Append("---\n\n").Append(text).ToString();
+        frontmatter.Append("---\n\n").Append(text);
+        if (anexos.Count > 0)
+        {
+            // A imagem fica depois do texto, uma por linha, na ordem em que chegou.
+            if (text.Length > 0)
+                frontmatter.Append("\n\n");
+
+            frontmatter.Append(string.Join('\n', anexos.Select(anexo => $"![[{anexo}]]")));
+        }
+
+        return frontmatter.ToString();
     }
 }

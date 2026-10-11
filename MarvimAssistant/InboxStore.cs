@@ -53,6 +53,20 @@ public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retry
         await VaultFiles.WriteNewFileAsync(inbox.FullName, nota.FileStem, nota.Content, ct);
     }
 
+    /// <summary>Diz se a Inbox já tem a Nota desta mensagem (uma mensagem reprocessada depois de uma queda).</summary>
+    public bool Exists(int messageId)
+    {
+        try
+        {
+            var inbox = Path.Combine(vaultPath, VaultFiles.InboxFolder);
+            return Directory.Exists(inbox) && AlreadySaved(inbox, messageId);
+        }
+        catch (Exception ex) when (VaultFiles.IsFileSystemError(ex))
+        {
+            return false; // A gravação que vem a seguir enfrenta o mesmo problema e responde com o erro de gravação.
+        }
+    }
+
     /// <summary>Procura na Inbox uma Nota que já tenha o <c>telegram_message_id</c> no frontmatter.</summary>
     private static bool AlreadySaved(string inbox, int messageId)
     {
