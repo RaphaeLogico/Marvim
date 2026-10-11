@@ -46,4 +46,5 @@ Qualquer hospedagem estática com HTTPS serve (Cloudflare Pages, Netlify…): é
 
 - O horário é sempre **hora de Lisboa**, mesmo que o aparelho esteja em outro fuso. O campo já começa em "daqui a 1 hora".
 - O Lembrete agendado por aqui não ganha o botão `Cancelar` na confirmação (um teclado de resposta e um inline não cabem na mesma mensagem). Para cancelar, mude `status: cancelado` na nota em `Lembretes/` no Obsidian.
+- Se o botão **Agendar** aparecer mas algo falhar, a própria página mostra o motivo: em vermelho (erro ao enviar) ou em cinza, embaixo do campo (algo do aparelho que ela não conseguiu usar, como o fuso de Lisboa ou a expansão da janela). Com isso o botão continua funcionando e o bot confere o horário.
 - Para mudar a página, edite o `index.html` no repositório da página e faça um novo push. O Telegram pode guardar a versão antiga por um tempo.
