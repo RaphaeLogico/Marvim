@@ -77,6 +77,25 @@ public static class VaultFiles
         }
     }
 
+    /// <summary>
+    /// Troca o conteúdo de um arquivo que já existe de forma atômica: grava num arquivo temporário ao lado e o põe no lugar com
+    /// <see cref="File.Replace(string, string, string?)"/>, para nunca deixar a nota pela metade. Se falhar, o original fica como estava.
+    /// </summary>
+    public static async Task ReplaceAtomicallyAsync(string path, string content, CancellationToken ct)
+    {
+        var temp = path + ".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(temp, content, Utf8NoBom, ct);
+            File.Replace(temp, path, destinationBackupFileName: null);
+        }
+        catch
+        {
+            DeleteQuietly(temp);
+            throw;
+        }
+    }
+
     /// <summary>Apaga o arquivo se der; o erro original é o que importa, então falhas aqui são ignoradas.</summary>
     public static void DeleteQuietly(string path)
     {

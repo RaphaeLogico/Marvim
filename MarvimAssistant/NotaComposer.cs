@@ -22,11 +22,20 @@ public static class NotaComposer
     /// <param name="anexos">Os Anexos (caminhos a partir da raiz do Vault) mostrados no fim da Nota, um <c>![[…]]</c> por linha, na ordem dada.</param>
     public static Nota Compose(
         int messageId, DateTime utcDate, string text, Func<IReadOnlyDictionary<string, string>> loadApelidos,
-        string fallbackTitle = "", IReadOnlyList<string>? anexos = null)
+        string fallbackTitle = "", IReadOnlyList<string>? anexos = null, string? mediaGroupId = null)
     {
         var created = FusoLisboa.ToLisbon(utcDate);
         var fileStem = FileStemFor(utcDate, text, fallbackTitle);
+        var (hashtags, hubNames) = CategoriasDe(text, loadApelidos);
 
+        return new Nota(
+            messageId, fileStem, Render(messageId, created, hashtags, hubNames, text, anexos ?? [], mediaGroupId), hubNames);
+    }
+
+    /// <summary>As Hashtags de um texto e os nomes dos Hubs das suas Categorias (com os Apelidos aplicados, sem Hubs repetidos).</summary>
+    internal static (IReadOnlyList<Hashtag> Hashtags, IReadOnlyList<string> HubNames) CategoriasDe(
+        string text, Func<IReadOnlyDictionary<string, string>> loadApelidos)
+    {
         var hashtags = Hashtag.ExtractAll(text);
         var apelidos = hashtags.Count > 0 ? loadApelidos() : ApelidoStore.None;
         // Duas Categorias podem apontar para o mesmo Hub (Categorias com o mesmo Apelido): o Hub aparece uma vez só.
@@ -35,7 +44,7 @@ public static class NotaComposer
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        return new Nota(messageId, fileStem, Render(messageId, created, hashtags, hubNames, text, anexos ?? []), hubNames);
+        return (hashtags, hubNames);
     }
 
     /// <summary>
@@ -82,17 +91,24 @@ public static class NotaComposer
     /// A tag como item de uma lista YAML. Fica entre aspas quando o YAML a leria como outra coisa que não texto:
     /// <c>true</c>, <c>null</c>, <c>yes</c>… viram booleano ou nulo, e começar por dígito ou <c>-</c> pode virar número (<c>1e3</c>, <c>0x1f</c>).
     /// </summary>
-    private static string YamlTag(string key) =>
+    internal static string YamlTag(string key) =>
         YamlReservedWords.Contains(key) || char.IsDigit(key[0]) || key[0] == '-' ? $"\"{key}\"" : key;
 
     private static string Render(
         int messageId, DateTimeOffset created, IReadOnlyList<Hashtag> hashtags, IReadOnlyList<string> hubNames, string text,
-        IReadOnlyList<string> anexos)
+        IReadOnlyList<string> anexos, string? mediaGroupId)
     {
         var frontmatter = new StringBuilder("---\n")
             .Append($"created: {FusoLisboa.Iso(created)}\n")
             .Append("source: telegram\n")
             .Append($"{Nota.MessageIdLine(messageId)}\n");
+
+        // A primeira imagem de um álbum guarda o id do álbum e a lista das mensagens, para as seguintes acharem a Nota.
+        if (mediaGroupId is not null)
+        {
+            frontmatter.Append($"{Nota.MediaGroupIdLine(mediaGroupId)}\n");
+            frontmatter.Append($"{Nota.MessageIdsKey}: [{messageId}]\n");
+        }
 
         if (hashtags.Count > 0)
         {

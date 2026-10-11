@@ -221,11 +221,13 @@ public sealed class TelegramUpdateHandler(
 
     /// <summary>
     /// Uma imagem vira uma Nota: a legenda faz o papel do texto e a imagem é guardada como Anexo, mostrado no fim da Nota.
+    /// Várias imagens enviadas de uma vez (um álbum) viram uma Nota só: a primeira a cria, e as seguintes são acrescentadas a ela.
     /// O Anexo é gravado antes da Nota (o link precisa do nome final dele) e é apagado se a Nota não puder ser gravada.
     /// </summary>
     private async Task<Resposta> SaveImageAsync(Message message, string fileId, long? fileSize, string extension, CancellationToken ct)
     {
         var caption = message.Caption ?? "";
+        var mediaGroupId = message.MediaGroupId;
 
         // Uma mensagem reprocessada depois de uma queda: a Nota já existe, então não baixa nem grava de novo.
         if (_inbox.Exists(message.Id))
@@ -234,6 +236,10 @@ public sealed class TelegramUpdateHandler(
             return Resposta.Texto(ReplyForSavedNota(existing, _hubs.EnsureExist(existing.Categorias)));
         }
 
+        // Uma imagem do meio de um álbum, reprocessada: já está na Nota e, como as de um álbum, não responde.
+        if (mediaGroupId is not null && _inbox.HasAlbumMessage(message.Id))
+            return Resposta.Nenhuma;
+
         // O Telegram só deixa o bot baixar arquivos de até 20 MB: nem tenta.
         if (fileSize > MaxImageBytes)
         {
@@ -241,7 +247,21 @@ public sealed class TelegramUpdateHandler(
             return Resposta.Texto(ImageTooBigReply);
         }
 
-        var stem = NotaComposer.FileStemFor(message.Date, caption, ImageTitle);
+        // Uma imagem posterior do álbum usa o nome-base da Nota que já existe; a primeira, o que a Nota vai ter.
+        string? album = null;
+        try
+        {
+            album = mediaGroupId is null ? null : _inbox.FindAlbum(mediaGroupId);
+        }
+        catch (Exception ex) when (VaultFiles.IsFileSystemError(ex))
+        {
+            logger.LogError(ex, "Não foi possível procurar a Nota do álbum da mensagem {MessageId}", message.Id);
+            return Resposta.Texto(SaveFailedReply);
+        }
+
+        var stem = album is null
+            ? NotaComposer.FileStemFor(message.Date, caption, ImageTitle)
+            : NotaDeAlbum.BaseStem(Path.GetFileNameWithoutExtension(album));
         var (anexo, error) = await SaveAttachmentWithRetriesAsync(message.Id, stem, fileId, extension, ct);
         if (error is ArquivoGrandeDemaisException)
         {
@@ -255,7 +275,14 @@ public sealed class TelegramUpdateHandler(
             return Resposta.Texto(SaveFailedReply);
         }
 
-        var nota = NotaComposer.Compose(message.Id, message.Date, caption, _apelidos.Read, ImageTitle, [anexo]);
+        return album is null
+            ? await CreateImageNoteAsync(message, caption, anexo, ct)
+            : await AddToAlbumAsync(message, album, caption, anexo, ct);
+    }
+
+    private async Task<Resposta> CreateImageNoteAsync(Message message, string caption, string anexo, CancellationToken ct)
+    {
+        var nota = NotaComposer.Compose(message.Id, message.Date, caption, _apelidos.Read, ImageTitle, [anexo], message.MediaGroupId);
         bool saved;
         try
         {
@@ -274,6 +301,54 @@ public sealed class TelegramUpdateHandler(
         }
 
         return Resposta.Texto(ReplyForSavedNota(nota, _hubs.EnsureExist(nota.Categorias)));
+    }
+
+    /// <summary>
+    /// Acrescenta uma imagem à Nota do álbum: o link, o id da mensagem e, se esta imagem trouxe a legenda, a legenda e as
+    /// Categorias dela. Não responde: o álbum todo tem uma resposta só, na primeira imagem. A atualização é tentada até
+    /// <see cref="Retentativa.MaxAttempts"/> vezes (o Obsidian ou um antivírus podem segurar o arquivo por um instante); se a Nota
+    /// não pôde ser atualizada, o Anexo é apagado e o usuário é avisado.
+    /// </summary>
+    private async Task<Resposta> AddToAlbumAsync(Message message, string notaPath, string caption, string anexo, CancellationToken ct)
+    {
+        var (hashtags, hubNames) = NotaComposer.CategoriasDe(caption, _apelidos.Read);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await _inbox.UpdateAlbumAsync(notaPath, text => NotaDeAlbum.AddImage(text, message.Id, anexo, caption, hashtags, hubNames), ct);
+                break;
+            }
+            catch (Exception ex) when (ct.IsCancellationRequested)
+            {
+                _anexos.DeleteQuietly(anexo); // O bot está sendo desligado; a mensagem volta na próxima partida.
+                throw ex as OperationCanceledException ?? new OperationCanceledException(ct);
+            }
+            catch (Exception ex) when (VaultFiles.IsFileSystemError(ex) || ex is InvalidDataException)
+            {
+                // Um frontmatter estragado não se conserta tentando de novo; uma trava passageira (o Obsidian, um antivírus) sim.
+                if (ex is InvalidDataException || attempt == Retentativa.MaxAttempts)
+                {
+                    logger.LogError(ex, "Não foi possível acrescentar a imagem da mensagem {MessageId} à Nota {Nota}", message.Id, notaPath);
+                    _anexos.DeleteQuietly(anexo);
+                    return Resposta.Texto(SaveFailedReply);
+                }
+
+                logger.LogWarning(ex, "Falha ao atualizar a Nota {Nota} (tentativa {Attempt} de {Max})", notaPath, attempt, Retentativa.MaxAttempts);
+                try
+                {
+                    await Task.Delay(retryDelay ?? Retentativa.DefaultDelay, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    _anexos.DeleteQuietly(anexo);
+                    throw;
+                }
+            }
+        }
+
+        _hubs.EnsureExist(hubNames);
+        return Resposta.Nenhuma;
     }
 
     /// <summary>O maior tamanho que o Telegram mandou da foto (as versões menores são miniaturas); em empate de pixels, o maior arquivo.</summary>

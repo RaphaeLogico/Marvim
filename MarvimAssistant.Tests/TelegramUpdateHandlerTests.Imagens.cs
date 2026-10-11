@@ -16,18 +16,23 @@ public sealed partial class TelegramUpdateHandlerTests
 
     /// <summary>Uma foto como o Telegram a entrega: vários tamanhos (aqui fora de ordem), e a legenda opcional.</summary>
     private Update PhotoUpdate(
-        string? caption = null, int messageId = 1234, long fromUserId = AllowedUserId, ChatType chatType = ChatType.Private, long bigFileSize = 200_000)
+        string? caption = null, int messageId = 1234, long fromUserId = AllowedUserId, ChatType chatType = ChatType.Private, long bigFileSize = 200_000,
+        string bigFileId = "photo-big", string? mediaGroupId = null)
     {
-        _arquivos.With("photo-small", 0x01).With("photo-big", BigPhoto).With("photo-medium", 0x02, 0x02);
+        _arquivos.With("photo-small", 0x01).With("photo-medium", 0x02, 0x02);
+        if (bigFileId == "photo-big")
+            _arquivos.With("photo-big", BigPhoto);
+
         var update = NonTextUpdate(m =>
         {
             m.Photo =
             [
                 new PhotoSize { FileId = "photo-medium", FileUniqueId = "u2", Width = 320, Height = 240, FileSize = 20_000 },
-                new PhotoSize { FileId = "photo-big", FileUniqueId = "u3", Width = 1280, Height = 960, FileSize = bigFileSize },
+                new PhotoSize { FileId = bigFileId, FileUniqueId = "u3", Width = 1280, Height = 960, FileSize = bigFileSize },
                 new PhotoSize { FileId = "photo-small", FileUniqueId = "u1", Width = 90, Height = 68, FileSize = 1_000 },
             ];
             m.Caption = caption;
+            m.MediaGroupId = mediaGroupId;
         }, fromUserId, chatType);
         update.Message!.Id = messageId;
         return update;

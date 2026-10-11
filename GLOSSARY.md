@@ -16,6 +16,10 @@ _Avoid_: caixa de entrada, entrada, pendentes
 Um arquivo Markdown na Inbox criado a partir de exatamente uma mensagem do usuário no Telegram: um texto, ou uma imagem com ou sem legenda. Um álbum de imagens enviado de uma vez também vira uma Nota só.
 _Avoid_: captura, entrada, registro, item
 
+**Álbum**:
+Várias imagens enviadas de uma vez no Telegram. Viram uma Nota só, com um Anexo por imagem.
+_Avoid_: galeria, grupo de mídia, lote
+
 **Anexo**:
 Uma imagem enviada ao Marvim, guardada no Vault e mostrada dentro da Nota que a recebeu.
 _Avoid_: mídia, attachment, arquivo

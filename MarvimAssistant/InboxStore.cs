@@ -64,31 +64,94 @@ public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retry
         }
     }
 
-    /// <summary>Procura na Inbox uma Nota que já tenha o <c>telegram_message_id</c> no frontmatter.</summary>
-    private static bool AlreadySaved(string inbox, int messageId)
+    /// <summary>
+    /// O caminho da Nota da Inbox que guarda as imagens do álbum <paramref name="mediaGroupId"/>; null se nenhuma (a primeira
+    /// imagem ainda não chegou, ou a Nota já saiu da Inbox).
+    /// </summary>
+    /// <exception cref="IOException">Algum arquivo da Inbox não pôde ser lido e a Nota não apareceu entre os outros.</exception>
+    public string? FindAlbum(string mediaGroupId)
     {
-        var marker = Nota.MessageIdLine(messageId);
+        var inbox = Path.Combine(vaultPath, VaultFiles.InboxFolder);
+        if (!Directory.Exists(inbox))
+            return null;
+
+        var found = FindInInbox(inbox, Nota.MediaGroupIdLine(mediaGroupId), out var unreadable);
+        // Se algum arquivo não pôde ser lido, a Nota do álbum pode ser ele: concluir que ela não existe partiria o álbum em duas Notas.
+        if (found is null && unreadable)
+            throw new IOException("Não foi possível ler toda a Inbox; a Nota do álbum pode estar entre os arquivos ilegíveis.");
+
+        return found;
+    }
+
+    /// <summary>Diz se alguma Nota de álbum da Inbox já guarda a imagem desta mensagem (uma imagem do meio do álbum reprocessada).</summary>
+    public bool HasAlbumMessage(int messageId)
+    {
+        try
+        {
+            var inbox = Path.Combine(vaultPath, VaultFiles.InboxFolder);
+            return Directory.Exists(inbox) && Directory.EnumerateFiles(inbox, "*.md").Any(file => ListsMessage(file, messageId));
+        }
+        catch (Exception ex) when (VaultFiles.IsFileSystemError(ex))
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Troca o texto de uma Nota de álbum da Inbox pelo que <paramref name="transform"/> devolve, de forma atômica.</summary>
+    public async Task UpdateAlbumAsync(string path, Func<string, string> transform, CancellationToken ct)
+    {
+        var text = await File.ReadAllTextAsync(path, ct);
+        await VaultFiles.ReplaceAtomicallyAsync(path, transform(text), ct);
+    }
+
+    private static bool ListsMessage(string file, int messageId)
+    {
+        try
+        {
+            var text = File.ReadAllText(file);
+            return text.Contains(Nota.MessageIdsKey, StringComparison.Ordinal) && NotaDeAlbum.MessageIds(text).Contains(messageId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false; // Arquivo em uso ou sem permissão: não impede a captura.
+        }
+    }
+
+    /// <summary>Procura na Inbox uma Nota que já tenha o <c>telegram_message_id</c> no frontmatter.</summary>
+    private static bool AlreadySaved(string inbox, int messageId) =>
+        FindInInbox(inbox, Nota.MessageIdLine(messageId)) is not null;
+
+    /// <summary>O caminho da primeira Nota da Inbox que tem, no frontmatter, exatamente esta linha; null se nenhuma tem.</summary>
+    private static string? FindInInbox(string inbox, string frontmatterLine) => FindInInbox(inbox, frontmatterLine, out _);
+
+    /// <param name="unreadable">Verdadeiro se algum arquivo da Inbox não pôde ser lido (preso pelo Obsidian, por exemplo): a Nota procurada pode ser ele.</param>
+    private static string? FindInInbox(string inbox, string frontmatterLine, out bool unreadable)
+    {
+        unreadable = false;
         foreach (var file in Directory.EnumerateFiles(inbox, "*.md"))
         {
             try
             {
-                if (FrontmatterContains(file, marker))
-                    return true;
+                if (FrontmatterContains(file, frontmatterLine))
+                    return file;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                unreadable = true;
                 // Arquivo em uso ou sem permissão: um arquivo ilegível não deve impedir a captura.
             }
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>
     /// Diz se o bloco de frontmatter do arquivo (do <c>---</c> inicial ao <c>---</c> final) tem a linha dada.
     /// Lê o bloco inteiro, e não um número fixo de linhas, porque o usuário pode acrescentar ou reordenar propriedades.
     /// </summary>
-    private static bool FrontmatterContains(string file, string line)
+    private static bool FrontmatterContains(string file, string line) => FrontmatterHasLine(file, current => current == line);
+
+    private static bool FrontmatterHasLine(string file, Func<string, bool> matches)
     {
         var insideFrontmatter = false;
         foreach (var current in File.ReadLines(file))
@@ -104,7 +167,7 @@ public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retry
             {
                 return false;
             }
-            else if (current == line)
+            else if (matches(current))
             {
                 return true;
             }

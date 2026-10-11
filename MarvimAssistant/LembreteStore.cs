@@ -380,17 +380,7 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
         foreach (var (key, value) in pending)
             lines.Insert(closing++, $"{key}: {value}{ending}");
 
-        var temp = path + ".tmp";
-        try
-        {
-            await File.WriteAllTextAsync(temp, string.Join('\n', lines), VaultFiles.Utf8NoBom, ct);
-            File.Replace(temp, path, destinationBackupFileName: null);
-        }
-        catch
-        {
-            VaultFiles.DeleteQuietly(temp);
-            throw;
-        }
+        await VaultFiles.ReplaceAtomicallyAsync(path, string.Join('\n', lines), ct);
     }
 
     /// <summary>O <c>\r</c> que sobra no fim da linha quando o arquivo usa CRLF, para a linha reescrita manter o padrão.</summary>
