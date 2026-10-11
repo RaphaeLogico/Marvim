@@ -13,8 +13,12 @@ A pasta `inbox/` dentro do Vault, onde ficam as notas recém-capturadas que aind
 _Avoid_: caixa de entrada, entrada, pendentes
 
 **Nota**:
-Um arquivo Markdown na Inbox criado a partir de exatamente uma mensagem de texto do usuário no Telegram.
+Um arquivo Markdown na Inbox criado a partir de exatamente uma mensagem do usuário no Telegram: um texto, ou uma imagem com ou sem legenda. Um álbum de imagens enviado de uma vez também vira uma Nota só.
 _Avoid_: captura, entrada, registro, item
+
+**Anexo**:
+Uma imagem enviada ao Marvim, guardada no Vault e mostrada dentro da Nota que a recebeu.
+_Avoid_: mídia, attachment, arquivo
 
 **Categoria**:
 O assunto ao qual uma Nota pertence (por exemplo Finanças, Trabalho, Família). Uma Nota pode ter várias Categorias ou nenhuma, e qualquer assunto novo pode virar Categoria.
