@@ -31,7 +31,6 @@ public sealed class TelegramUpdateHandler(
         "Marvim pronto. Mande um texto para criar uma nota, use /lembrete <texto> para agendar um lembrete ou /compras <itens> para anotar na lista de compras (e /feito quando terminar a compra)";
     private const string UnknownCommandReply = "Comando desconhecido";
     private const string SaveFailedReply = "❌ Erro ao salvar nota";
-    private const string ReminderUsageReply = "Use /lembrete <texto>";
     private const string ReminderAskTimeReply = "⏰ Quando devo te lembrar?";
     private const string ReminderSaveFailedReply = "❌ Erro ao salvar lembrete";
     private const string ReminderNotFoundReply = "Esse Lembrete não existe mais";
@@ -93,6 +92,10 @@ public sealed class TelegramUpdateHandler(
 
         if (text.StartsWith('/'))
             return await HandleCommandAsync(message, text, ct);
+
+        // A resposta à pergunta de um comando que chegou vazio (ver PerguntasGuiadas) é o texto que faltava nele.
+        if (PerguntasGuiadas.Respondida(message, PerguntasGuiadas.Lembrete))
+            return await CreateReminderAsync(message, text.Trim(), ct);
 
         var nota = NotaComposer.Compose(message.Id, message.Date, text, _apelidos.Read);
         if (!await _inbox.SaveAsync(nota, ct))
@@ -523,11 +526,12 @@ public sealed class TelegramUpdateHandler(
     /// <summary>
     /// Grava o Lembrete e oferece os horários. Uma mensagem reprocessada depois de uma queda não cria outro
     /// Lembrete: reenvia o teclado (se ainda aguarda o horário) ou a confirmação (se já foi agendado).
+    /// Sem texto (o comando chegou vazio), pergunta o que lembrar; a resposta volta aqui como o texto.
     /// </summary>
     private async Task<Resposta> CreateReminderAsync(Message message, string text, CancellationToken ct)
     {
         if (text.Length == 0)
-            return Resposta.Texto(ReminderUsageReply);
+            return new Resposta(Envio: PerguntasGuiadas.DoLembrete());
 
         Lembrete lembrete;
         try

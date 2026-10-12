@@ -144,18 +144,6 @@ public sealed partial class TelegramUpdateHandlerTests
         Assert.Empty(LembreteFiles());
     }
 
-    [Theory]
-    [InlineData("/lembrete")]
-    [InlineData("/lembrete   ")]
-    [InlineData("/lembrete@marvim_bot")]
-    public async Task Lembrete_sem_texto_explica_o_uso_e_nao_grava_nada(string text)
-    {
-        var reply = await _handler.HandleAsync(TextUpdate(text), CancellationToken.None);
-
-        Assert.Equal(Resposta.Texto("Use /lembrete <texto>"), reply);
-        Assert.False(Directory.Exists(LembretesFolder));
-    }
-
     [Fact]
     public async Task Comando_com_o_nome_do_bot_e_texto_em_varias_linhas_vira_um_Lembrete()
     {
