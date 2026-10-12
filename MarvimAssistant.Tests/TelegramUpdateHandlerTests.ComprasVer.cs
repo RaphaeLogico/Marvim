@@ -34,10 +34,11 @@ public sealed partial class TelegramUpdateHandlerTests
                 $"⬜ arroz → cmp:t:{ListaDaSemana}:0:{HashArroz}",
                 $"⬜ sal → cmp:t:{ListaDaSemana}:2:{HashSal}",
                 $"✅ café → cmp:t:{ListaDaSemana}:1:{HashCafe}",
+                "➕ Adicionar → cmp:a:s",
             ],
             ButtonsOf(reply.Envio.Teclado));
         Assert.Equal("🛒 Lista do Mês (desde 08/10): 1 pendentes, 0 comprados", reply.SegundoEnvio!.Texto);
-        Assert.Equal([$"⬜ feijão → cmp:t:{ListaDoMes}:0:{HashFeijao}"], ButtonsOf(reply.SegundoEnvio.Teclado));
+        Assert.Equal([$"⬜ feijão → cmp:t:{ListaDoMes}:0:{HashFeijao}", "➕ Adicionar → cmp:a:m"], ButtonsOf(reply.SegundoEnvio.Teclado));
         Assert.Null(reply.Edicao);
         Assert.Null(reply.Callback);
     }
@@ -54,17 +55,19 @@ public sealed partial class TelegramUpdateHandlerTests
         var reply = await VerCompras(args);
 
         Assert.Equal("🛒 Lista do Mês (desde 08/10): 1 pendentes, 0 comprados", reply.Envio!.Texto);
-        Assert.Equal([$"⬜ feijão → cmp:t:{ListaDoMes}:0:{HashFeijao}"], ButtonsOf(reply.Envio.Teclado));
+        Assert.Equal([$"⬜ feijão → cmp:t:{ListaDoMes}:0:{HashFeijao}", "➕ Adicionar → cmp:a:m"], ButtonsOf(reply.Envio.Teclado));
         Assert.Null(reply.SegundoEnvio);
     }
 
     [Fact]
-    public async Task Sem_lista_ativa_avisa_e_nao_tem_botoes()
+    public async Task Sem_lista_ativa_avisa_e_so_tem_o_botao_de_adicionar()
     {
         var reply = await VerCompras();
 
-        Assert.Equal(new EnvioDeTexto("Não há lista da Semana ativa. Use /compras <itens> para começar"), reply.Envio);
-        Assert.Equal(new EnvioDeTexto("Não há lista do Mês ativa. Use /compras /mes <itens> para começar"), reply.SegundoEnvio);
+        Assert.Equal("Não há lista da Semana ativa. Use /compras <itens> para começar", reply.Envio!.Texto);
+        Assert.Equal(["➕ Adicionar → cmp:a:s"], ButtonsOf(reply.Envio.Teclado));
+        Assert.Equal("Não há lista do Mês ativa. Use /compras /mes <itens> para começar", reply.SegundoEnvio!.Texto);
+        Assert.Equal(["➕ Adicionar → cmp:a:m"], ButtonsOf(reply.SegundoEnvio.Teclado));
         Assert.False(Directory.Exists(ComprasFolder));
     }
 
@@ -85,7 +88,8 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await VerCompras();
 
-        Assert.Equal(new EnvioDeTexto("🛒 Lista da Semana (desde 08/10): 0 pendentes, 0 comprados"), reply.Envio);
+        Assert.Equal("🛒 Lista da Semana (desde 08/10): 0 pendentes, 0 comprados", reply.Envio!.Texto);
+        Assert.Equal(["➕ Adicionar → cmp:a:s"], ButtonsOf(reply.Envio.Teclado));
     }
 
     [Fact]
@@ -110,11 +114,12 @@ public sealed partial class TelegramUpdateHandlerTests
 
         Assert.Equal("🛒 Lista da Semana (desde 08/10): 60 pendentes, 50 comprados (+11 no Obsidian)", reply.Envio!.Texto);
         var buttons = ((Telegram.Bot.Types.ReplyMarkups.InlineKeyboardMarkup)reply.Envio.Teclado!).InlineKeyboard.SelectMany(row => row).ToArray();
-        Assert.Equal(99, buttons.Length);
+        Assert.Equal(100, buttons.Length); // 99 Itens e o "➕ Adicionar"
         Assert.Equal("⬜ p001", buttons[0].Text);
         Assert.Equal("⬜ p060", buttons[59].Text);
         Assert.Equal("✅ m001", buttons[60].Text);
         Assert.Equal("✅ m039", buttons[98].Text);
+        Assert.Equal("➕ Adicionar", buttons[99].Text);
     }
 
     [Fact]
@@ -144,7 +149,7 @@ public sealed partial class TelegramUpdateHandlerTests
         var reply = await VerCompras();
 
         var buttons = ((Telegram.Bot.Types.ReplyMarkups.InlineKeyboardMarkup)reply.Envio!.Teclado!).InlineKeyboard.SelectMany(row => row).Select(b => b.Text).ToArray();
-        Assert.Equal(["⬜ " + new string('a', 59) + "…", "⬜ " + new string('c', 60), "✅ " + new string('b', 58) + "…"], buttons);
+        Assert.Equal(["⬜ " + new string('a', 59) + "…", "⬜ " + new string('c', 60), "✅ " + new string('b', 58) + "…", "➕ Adicionar"], buttons);
         Assert.Contains(longo, ComprasContent(SemanaDeHoje));
     }
 
@@ -185,7 +190,7 @@ public sealed partial class TelegramUpdateHandlerTests
         Assert.Null(reply.Envio);
         Assert.Equal("🛒 Lista da Semana (desde 08/10): 1 pendentes, 1 comprados", reply.Edicao!.Texto);
         Assert.Equal(
-            [$"⬜ sal → cmp:t:{ListaDaSemana}:1:{HashSal}", $"✅ arroz → cmp:t:{ListaDaSemana}:0:{HashArroz}"],
+            [$"⬜ sal → cmp:t:{ListaDaSemana}:1:{HashSal}", $"✅ arroz → cmp:t:{ListaDaSemana}:0:{HashArroz}", "➕ Adicionar → cmp:a:s"],
             ButtonsOf(reply.Edicao.Teclado));
         Assert.Equal(new RespostaDeCallback(), reply.Callback);
     }
@@ -264,7 +269,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         Assert.Equal(before, ComprasContent(SemanaDeHoje));
         Assert.Equal("🛒 Lista da Semana (desde 08/10): 1 pendentes, 0 comprados", reply.Edicao!.Texto);
-        Assert.Equal([$"⬜ arroz → cmp:t:{ListaDaSemana}:0:{HashArroz}"], ButtonsOf(reply.Edicao.Teclado));
+        Assert.Equal([$"⬜ arroz → cmp:t:{ListaDaSemana}:0:{HashArroz}", "➕ Adicionar → cmp:a:s"], ButtonsOf(reply.Edicao.Teclado));
         Assert.Equal(new RespostaDeCallback("A lista mudou"), reply.Callback);
     }
 

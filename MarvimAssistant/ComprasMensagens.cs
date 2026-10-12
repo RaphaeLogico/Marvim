@@ -14,7 +14,7 @@ public sealed record BotaoDeItem(TipoDeLista Tipo, long CriadaEm, int Index, str
 /// <summary>O que os botões <c>Passar</c> e <c>Deixar</c> da pergunta de <c>/feito</c> carregam: a lista concluída e qual dos dois foi tocado.</summary>
 public sealed record BotaoDeConclusao(TipoDeLista Tipo, long CriadaEm, bool Passar);
 
-/// <summary>Uma Lista de Compras como mensagem do Telegram: o texto e o teclado de Itens (null se não há Itens).</summary>
+/// <summary>Uma Lista de Compras como mensagem do Telegram: o texto e o teclado (os botões de Item e o "➕ Adicionar"; null só na conclusão sem pendentes).</summary>
 public sealed record VisaoDaLista(string Texto, InlineKeyboardMarkup? Teclado);
 
 /// <summary>Os textos e a leitura do comando <c>/compras</c> e das respostas dele.</summary>
@@ -46,6 +46,7 @@ public static partial class ComprasMensagens
     private const string ToggleAction = "t";
     private const string PassAction = "p";
     private const string LeaveAction = "d";
+    private const string AddAction = "a";
 
     /// <summary>
     /// Lê o que vem depois de <c>/compras</c>: um <c>/mes</c> (ou <c>/mês</c>) opcional escolhe a lista do Mês, senão é a da
@@ -105,7 +106,7 @@ public static partial class ComprasMensagens
         if (lista is null)
         {
             var command = tipo == TipoDeLista.Semana ? "/compras" : "/compras /mes";
-            return new VisaoDaLista($"Não há lista {tipo.ComArtigo()} ativa. Use {command} <itens> para começar", null);
+            return new VisaoDaLista($"Não há lista {tipo.ComArtigo()} ativa. Use {command} <itens> para começar", AddButtonOnly(tipo));
         }
 
         var itens = lista.Itens.Select((item, index) => (Item: item, Index: index)).ToList();
@@ -123,7 +124,22 @@ public static partial class ComprasMensagens
                 $"{(i.Item.Marcado ? "✅" : "⬜")} {Truncated(i.Item.Texto)}",
                 CallbackData(new BotaoDeItem(tipo, lista.Lista.CriadaEm.ToUnixTimeSeconds(), i.Index, ChecklistDeCompras.HashOf(i.Item.Texto)))),
         }).ToList();
-        return new VisaoDaLista(texto, rows.Count == 0 ? null : new InlineKeyboardMarkup(rows));
+        rows.Add([AddButton(tipo)]);
+        return new VisaoDaLista(texto, new InlineKeyboardMarkup(rows));
+    }
+
+    private static InlineKeyboardMarkup AddButtonOnly(TipoDeLista tipo) => new([[AddButton(tipo)]]);
+
+    /// <summary>O botão "➕ Adicionar" no fim da lista: pergunta o que anotar e dispensa digitar o comando. Conta no limite de 100 botões do teclado.</summary>
+    private static InlineKeyboardButton AddButton(TipoDeLista tipo) =>
+        InlineKeyboardButton.WithCallbackData("➕ Adicionar", $"{CallbackPrefix}:{AddAction}:{tipo.ToLetter()}");
+
+    /// <summary>Lê o <c>callback_data</c> do botão "➕ Adicionar": <c>cmp:a:s</c> (Semana) ou <c>cmp:a:m</c> (Mês).</summary>
+    public static bool TryParseAdicionar(string? data, out TipoDeLista tipo)
+    {
+        tipo = default;
+        return data?.Split(':') is [CallbackPrefix, AddAction, { Length: 1 } letter]
+               && TipoDeListaTexto.TryParseLetter(letter[0], out tipo);
     }
 
     /// <summary>

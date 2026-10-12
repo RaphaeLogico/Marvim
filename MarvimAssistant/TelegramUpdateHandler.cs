@@ -97,6 +97,12 @@ public sealed class TelegramUpdateHandler(
         if (PerguntasGuiadas.Respondida(message, PerguntasGuiadas.Lembrete))
             return await CreateReminderAsync(message, text.Trim(), ct);
 
+        if (PerguntasGuiadas.RespondidaDeCompras(message, out var comprasTipo))
+        {
+            var itens = ChecklistDeCompras.Split(text);
+            return itens.Count == 0 ? Resposta.Texto(ComprasMensagens.UsageReply) : await AddShoppingItemsAsync(comprasTipo, itens, ct);
+        }
+
         var nota = NotaComposer.Compose(message.Id, message.Date, text, _apelidos.Read);
         if (!await _inbox.SaveAsync(nota, ct))
             return Resposta.Texto(SaveFailedReply);
@@ -132,6 +138,10 @@ public sealed class TelegramUpdateHandler(
 
         if (ComprasMensagens.TryParseConclusao(callback.Data, out var pendingButton))
             return await ResolvePendingItemsAsync(pendingButton, ct);
+
+        // O "➕ Adicionar" da lista: pergunta o que anotar; a resposta chega como mensagem (ver PerguntasGuiadas).
+        if (ComprasMensagens.TryParseAdicionar(callback.Data, out var addTipo))
+            return new Resposta(Envio: PerguntasGuiadas.EnvioDaPerguntaDeCompras(addTipo), Callback: new RespostaDeCallback());
 
         return new Resposta(Callback: new RespostaDeCallback());
     }
@@ -427,12 +437,7 @@ public sealed class TelegramUpdateHandler(
     private async Task<Resposta> HandleShoppingAsync(string arguments, CancellationToken ct)
     {
         if (ComprasMensagens.TryParseAdicao(arguments, out var tipo, out var itens))
-        {
-            var result = await _compras.AddAsync(tipo, itens, NowInLisbon, ct);
-            return result is null
-                ? Resposta.Texto(ComprasMensagens.SaveFailedReply)
-                : Resposta.Texto(ComprasMensagens.Adicao(tipo, result));
-        }
+            return await AddShoppingItemsAsync(tipo, itens, ct);
 
         if (ComprasMensagens.TryParseConcluir(arguments, out var concluirTipo))
             return await ConcludeShoppingListAsync(concluirTipo, ct);
@@ -475,6 +480,14 @@ public sealed class TelegramUpdateHandler(
         return passagem.ListaInexistente
             ? Toast(ComprasMensagens.ListNotFoundToast)
             : new Resposta(Edicao: new EdicaoDeMensagem(ComprasMensagens.PendentesPassaram(botao.Tipo, passagem.Passaram)), Callback: new RespostaDeCallback());
+    }
+
+    private async Task<Resposta> AddShoppingItemsAsync(TipoDeLista tipo, IReadOnlyList<string> itens, CancellationToken ct)
+    {
+        var result = await _compras.AddAsync(tipo, itens, NowInLisbon, ct);
+        return result is null
+            ? Resposta.Texto(ComprasMensagens.SaveFailedReply)
+            : Resposta.Texto(ComprasMensagens.Adicao(tipo, result));
     }
 
     /// <summary>Mostra a lista ativa da Semana e a do Mês (ou só a do Mês), cada uma numa mensagem.</summary>
