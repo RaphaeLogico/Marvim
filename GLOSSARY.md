@@ -43,3 +43,15 @@ _Avoid_: alias, mapeamento, sinônimo
 **Lembrete**:
 Um aviso que o Marvim envia no Telegram num horário escolhido pelo usuário, criado pelo comando `/lembrete`. Fica como nota na pasta `Lembretes/` do Vault, não é uma Nota e não tem Categorias. Passa pelos estados `aguardando_horario` (criado, sem horário escolhido), `pendente` (com horário, ainda não enviado), `enviado`, `cancelado` e `falhou` (o Telegram recusou o envio de vez).
 _Avoid_: alarme, agendamento, tarefa, notificação
+
+**Lista de Compras**:
+Um checklist de coisas a comprar, mantido pelo Marvim na pasta `Compras/` do Vault. Tem um tipo, **da Semana** (reposição) ou **do Mês** (compra grande), e há no máximo uma ativa de cada tipo. É acumulativa: recebe Itens aos poucos enquanto está ativa, até o usuário dizer que fez a compra; aí fica **concluída**, e a próxima adição daquele tipo abre outra. Na conclusão, o usuário escolhe se os Itens pendentes passam para a próxima. Não é uma Nota e não tem Categorias.
+_Avoid_: lista, carrinho, rancho
+
+**Item**:
+Uma linha de uma Lista de Compras: algo a comprar, pendente ou marcado como comprado. Não é sinônimo de Nota.
+_Avoid_: produto, linha, entrada
+
+**Painel de Compras**:
+A nota fixa que o Marvim mantém em `Compras/` com os links para as Listas de Compras ativas e o histórico das concluídas. Não é um Hub: não representa uma Categoria.
+_Avoid_: Hub de compras, índice, central
