@@ -4,15 +4,18 @@ using Telegram.Bot.Types;
 namespace MarvimAssistant;
 
 /// <summary>
-/// Na partida, registra no Telegram os comandos do bot, para o <c>/lembrete</c> aparecer no menu "/" (celular e Desktop).
-/// Roda uma vez, fora da thread de partida, e uma falha (sem rede, por exemplo) só vira aviso no log: o bot inicia mesmo
-/// assim, e o comando continua funcionando quando digitado.
+/// Na partida, registra no Telegram os comandos do bot, para o <c>/lembrete</c>, o <c>/compras</c> e o <c>/feito</c> aparecerem no
+/// menu "/" (celular e Desktop). Roda uma vez, fora da thread de partida, e uma falha (sem rede, por exemplo) só vira aviso no
+/// log: o bot inicia mesmo assim, e os comandos continuam funcionando quando digitados.
 /// </summary>
 public sealed class MenuDeComandosWorker(ITelegramBotClient bot, ILogger<MenuDeComandosWorker> logger) : BackgroundService
 {
-    private static readonly BotCommand[] Commands =
+    /// <summary>Os comandos do menu, na ordem em que o Telegram os mostra.</summary>
+    public static IReadOnlyList<BotCommand> Commands { get; } =
     [
         new() { Command = LembreteMensagens.CommandName, Description = "Agendar um lembrete" },
+        new() { Command = ComprasMensagens.CommandName, Description = "Anotar ou ver a lista de compras" },
+        new() { Command = ComprasMensagens.FinishCommandName, Description = "Concluir a lista de compras da semana" },
     ];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

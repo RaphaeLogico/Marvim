@@ -285,7 +285,8 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
         var reply = await _handler.HandleAsync(TextUpdate(text), CancellationToken.None);
 
         Assert.Equal(
-            Resposta.Texto("Marvim pronto. Mande um texto para criar uma nota ou use /lembrete <texto> para agendar um lembrete"),
+            Resposta.Texto(
+                "Marvim pronto. Mande um texto para criar uma nota, use /lembrete <texto> para agendar um lembrete ou /compras <itens> para anotar na lista de compras (e /feito quando terminar a compra)"),
             reply);
         Assert.Empty(InboxFiles());
     }
