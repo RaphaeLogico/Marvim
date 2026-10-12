@@ -63,6 +63,49 @@ public static class VaultFiles
         return null; // Frontmatter nunca fechado.
     }
 
+    /// <summary>
+    /// O texto com o valor de algumas propriedades do frontmatter trocado (e as que não existem acrescentadas antes do <c>---</c>
+    /// final); o resto do arquivo fica como está: outras propriedades, ordem, quebras de linha e o texto.
+    /// </summary>
+    /// <exception cref="IOException">O texto não tem um frontmatter fechado; nada é alterado.</exception>
+    public static string WithFrontmatterProperties(string text, IReadOnlyDictionary<string, string> changes)
+    {
+        var lines = text.Split('\n').ToList();
+        var pending = new Dictionary<string, string>(changes);
+        var opened = false;
+        var closing = -1;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var line = lines[i].TrimEnd();
+            if (line == FrontmatterDelimiter)
+            {
+                if (opened)
+                {
+                    closing = i;
+                    break;
+                }
+
+                opened = true;
+            }
+            else if (opened && line.IndexOf(':') is var colon and > 0 && pending.Remove(line[..colon].Trim(), out var value))
+            {
+                lines[i] = $"{line[..colon].Trim()}: {value}{LineEnding(lines[i])}";
+            }
+        }
+
+        if (closing < 0)
+            throw new IOException("O frontmatter não fecha; o arquivo não foi alterado");
+
+        var ending = LineEnding(lines[closing]);
+        foreach (var (key, value) in pending)
+            lines.Insert(closing++, $"{key}: {value}{ending}");
+
+        return string.Join('\n', lines);
+    }
+
+    /// <summary>O <c>\r</c> que sobra no fim da linha quando o arquivo usa CRLF, para a linha reescrita manter o padrão.</summary>
+    private static string LineEnding(string line) => line.EndsWith('\r') ? "\r" : "";
+
     /// <summary>Grava um texto num arquivo Markdown novo, sem nunca sobrescrever outro. Devolve o caminho gravado. Ver <see cref="WriteNewFileAsync(string, string, string, Func{Stream, Task}, CancellationToken)"/>.</summary>
     public static Task<string> WriteNewFileAsync(string directory, string fileStem, string content, CancellationToken ct) =>
         WriteNewFileAsync(directory, fileStem, ".md", async stream =>

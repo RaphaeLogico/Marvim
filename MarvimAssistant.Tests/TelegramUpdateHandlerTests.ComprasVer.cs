@@ -229,6 +229,19 @@ public sealed partial class TelegramUpdateHandlerTests
     }
 
     [Fact]
+    public async Task Tocar_num_Item_vale_para_a_lista_ativa_quando_a_concluida_nasceu_no_mesmo_segundo()
+    {
+        var concluida = CabecalhoDaSemanaConcluida + "- [ ] arroz\n";
+        WriteCompras("Concluida.md", concluida);
+        WriteCompras("Ativa.md", CabecalhoDaSemana + "- [ ] arroz\n");
+
+        await TocarItem(ListaDaSemana, 0, HashArroz);
+
+        Assert.Equal(CabecalhoDaSemana + "- [x] arroz\n", ComprasContent("Ativa.md"));
+        Assert.Equal(concluida, ComprasContent("Concluida.md"));
+    }
+
+    [Fact]
     public async Task Item_que_mudou_de_posicao_no_Obsidian_e_achado_pelo_hash()
     {
         // O botão foi montado quando "sal" era o Item 1; depois o usuário pôs "ovos" no topo.

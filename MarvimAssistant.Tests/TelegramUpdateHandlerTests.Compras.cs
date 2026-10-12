@@ -475,7 +475,6 @@ public sealed partial class TelegramUpdateHandlerTests
     [Theory]
     [InlineData("/compras ,,")]
     [InlineData("/compras - [ ]")]
-    [InlineData("/compras /feito")]
     [InlineData("/compras /feito arroz")]
     [InlineData("/compras /xyz")]
     [InlineData("/compras /mesa arroz")]

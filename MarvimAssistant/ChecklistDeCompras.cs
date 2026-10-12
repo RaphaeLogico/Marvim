@@ -35,6 +35,10 @@ public static partial class ChecklistDeCompras
         return new string(withoutMarks.ToArray()).Normalize(NormalizationForm.FormC).ToLowerInvariant();
     }
 
+    /// <summary>O texto dos Itens que ainda não foram comprados, na ordem do arquivo.</summary>
+    public static List<string> PendingTexts(IEnumerable<ItemNoArquivo> items) =>
+        items.Where(item => !item.Marcado).Select(item => item.Texto).ToList();
+
     /// <summary>
     /// Uma assinatura curta do Item (8 caracteres hexadecimais do texto normalizado), para o botão do Telegram achar o mesmo Item
     /// mesmo que o usuário tenha mexido na lista no Obsidian.

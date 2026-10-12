@@ -74,8 +74,8 @@ public static class StatusDaListaTexto
     }
 }
 
-/// <summary>Uma Lista de Compras como está no arquivo: o tipo, o estado, quando foi criada e onde está.</summary>
-public sealed record ListaDeCompras(TipoDeLista Tipo, StatusDaLista Status, DateTimeOffset CriadaEm, string Path);
+/// <summary>Uma Lista de Compras como está no arquivo: o tipo, o estado, quando foi criada, quando foi concluída (se foi e o arquivo diz) e onde está.</summary>
+public sealed record ListaDeCompras(TipoDeLista Tipo, StatusDaLista Status, DateTimeOffset CriadaEm, string Path, DateTimeOffset? ConcluidaEm = null);
 
 /// <summary>Uma Lista de Compras com os Itens que o arquivo tinha quando foi lido.</summary>
 public sealed record ListaComItens(ListaDeCompras Lista, IReadOnlyList<ItemNoArquivo> Itens);

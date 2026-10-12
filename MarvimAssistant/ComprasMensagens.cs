@@ -11,6 +11,9 @@ namespace MarvimAssistant;
 /// </summary>
 public sealed record BotaoDeItem(TipoDeLista Tipo, long CriadaEm, int Index, string Hash);
 
+/// <summary>O que os botões <c>Passar</c> e <c>Deixar</c> da pergunta de <c>/feito</c> carregam: a lista concluída e qual dos dois foi tocado.</summary>
+public sealed record BotaoDeConclusao(TipoDeLista Tipo, long CriadaEm, bool Passar);
+
 /// <summary>Uma Lista de Compras como mensagem do Telegram: o texto e o teclado de Itens (null se não há Itens).</summary>
 public sealed record VisaoDaLista(string Texto, InlineKeyboardMarkup? Teclado);
 
@@ -32,8 +35,17 @@ public static partial class ComprasMensagens
     /// <summary>Quantos caracteres do Item aparecem no botão; o resto vira reticências.</summary>
     public const int MaxButtonTextLength = 60;
 
+    /// <summary>Quantos nomes de Itens pendentes a pergunta de <c>/feito</c> lista; o resto vira "e mais N".</summary>
+    public const int MaxPendingNames = 20;
+
+    /// <summary>O comando <c>/feito</c>, que também vale como subcomando: <c>/compras /feito</c>.</summary>
+    public const string FinishCommandName = "feito";
+
+    private const string FinishFlag = "/" + FinishCommandName;
     private const string CallbackPrefix = "cmp";
     private const string ToggleAction = "t";
+    private const string PassAction = "p";
+    private const string LeaveAction = "d";
 
     /// <summary>
     /// Lê o que vem depois de <c>/compras</c>: um <c>/mes</c> (ou <c>/mês</c>) opcional escolhe a lista do Mês, senão é a da
@@ -42,17 +54,9 @@ public static partial class ComprasMensagens
     /// </summary>
     public static bool TryParseAdicao(string arguments, out TipoDeLista tipo, out IReadOnlyList<string> itens)
     {
-        var rest = arguments.Trim();
-        tipo = TipoDeLista.Semana;
+        var rest = TakeTipo(arguments, out var explicitTipo);
+        tipo = explicitTipo ?? TipoDeLista.Semana;
         itens = [];
-
-        var mes = MonthFlag().Match(rest);
-        if (mes.Success)
-        {
-            tipo = TipoDeLista.Mes;
-            rest = rest[mes.Length..].Trim();
-        }
-
         if (rest.Length == 0 || rest.StartsWith('/'))
             return false;
 
@@ -64,18 +68,31 @@ public static partial class ComprasMensagens
     /// Lê um pedido para ver a lista: nada depois de <c>/compras</c> (as duas listas, <paramref name="tipo"/> null) ou só
     /// <c>/mes</c> (a do Mês). Qualquer outra coisa não é um pedido para ver.
     /// </summary>
-    public static bool TryParseVer(string arguments, out TipoDeLista? tipo)
+    public static bool TryParseVer(string arguments, out TipoDeLista? tipo) =>
+        TakeTipo(arguments, out tipo).Length == 0;
+
+    /// <summary>
+    /// Lê um pedido para concluir a lista: <c>/feito</c> (a da Semana) ou <c>/mes /feito</c> (a do Mês), sem nada depois, depois
+    /// de <c>/compras</c>. O <c>/feito</c> sozinho, como comando, o handler trata como <c>/compras /feito</c>.
+    /// </summary>
+    public static bool TryParseConcluir(string arguments, out TipoDeLista tipo)
+    {
+        var rest = TakeTipo(arguments, out var explicitTipo);
+        tipo = explicitTipo ?? TipoDeLista.Semana;
+        return rest.Equals(FinishFlag, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>O que sobra dos argumentos depois do <c>/mes</c> do início, se ele está lá; <paramref name="tipo"/> é null se não está.</summary>
+    private static string TakeTipo(string arguments, out TipoDeLista? tipo)
     {
         var rest = arguments.Trim();
         tipo = null;
-        if (rest.Length == 0)
-            return true;
-
-        if (!MonthFlag().IsMatch(rest) || MonthFlag().Replace(rest, "").Trim().Length > 0)
-            return false;
+        var mes = MonthFlag().Match(rest);
+        if (!mes.Success)
+            return rest;
 
         tipo = TipoDeLista.Mes;
-        return true;
+        return rest[mes.Length..].Trim();
     }
 
     /// <summary>
@@ -131,17 +148,14 @@ public static partial class ComprasMensagens
     /// e uma do Mês podem ter sido criadas no mesmo segundo.
     /// </summary>
     private static string CallbackData(BotaoDeItem botao) =>
-        $"{CallbackPrefix}:{ToggleAction}:{botao.Tipo.ToLetter()}{botao.CriadaEm}:{botao.Index}:{botao.Hash}";
+        $"{CallbackPrefix}:{ToggleAction}:{ListToken(botao.Tipo, botao.CriadaEm)}:{botao.Index}:{botao.Hash}";
 
     /// <summary>Lê o <c>callback_data</c> de um botão de Item (ver <see cref="CallbackData"/>); false se não é um.</summary>
     public static bool TryParseToque(string? data, [NotNullWhen(true)] out BotaoDeItem? botao)
     {
         botao = null;
-        if (data?.Split(':') is not [CallbackPrefix, ToggleAction, { Length: > 1 } lista, var rawIndex, { Length: ChecklistDeCompras.HashLength } hash])
-            return false;
-
-        if (!TipoDeListaTexto.TryParseLetter(lista[0], out var tipo)
-            || !long.TryParse(lista[1..], NumberStyles.None, CultureInfo.InvariantCulture, out var criadaEm)
+        if (data?.Split(':') is not [CallbackPrefix, ToggleAction, var lista, var rawIndex, { Length: ChecklistDeCompras.HashLength } hash]
+            || !TryParseListToken(lista, out var tipo, out var criadaEm)
             || !int.TryParse(rawIndex, NumberStyles.None, CultureInfo.InvariantCulture, out var index)
             || !hash.All(Uri.IsHexDigit))
             return false;
@@ -149,6 +163,73 @@ public static partial class ComprasMensagens
         botao = new BotaoDeItem(tipo, criadaEm, index, hash);
         return true;
     }
+
+    /// <summary>Lê o <c>callback_data</c> de <c>Passar</c> ou <c>Deixar</c>: <c>cmp:p:&lt;lista&gt;</c> ou <c>cmp:d:&lt;lista&gt;</c>.</summary>
+    public static bool TryParseConclusao(string? data, [NotNullWhen(true)] out BotaoDeConclusao? botao)
+    {
+        botao = null;
+        if (data?.Split(':') is not [CallbackPrefix, var action and (PassAction or LeaveAction), var lista]
+            || !TryParseListToken(lista, out var tipo, out var criadaEm))
+            return false;
+
+        botao = new BotaoDeConclusao(tipo, criadaEm, action == PassAction);
+        return true;
+    }
+
+    /// <summary>
+    /// A lista nos botões: a letra do tipo seguida do <c>criada_em</c> em segundos Unix. O tipo vai junto porque uma lista da Semana
+    /// e uma do Mês podem ter sido criadas no mesmo segundo.
+    /// </summary>
+    private static string ListToken(TipoDeLista tipo, long criadaEm) => $"{tipo.ToLetter()}{criadaEm}";
+
+    private static bool TryParseListToken(string token, out TipoDeLista tipo, out long criadaEm)
+    {
+        tipo = default;
+        criadaEm = 0;
+        return token.Length > 1
+               && TipoDeListaTexto.TryParseLetter(token[0], out tipo)
+               && long.TryParse(token[1..], NumberStyles.None, CultureInfo.InvariantCulture, out criadaEm);
+    }
+
+    /// <summary>
+    /// A resposta a <c>/feito</c> numa lista que existe: o resumo e, se sobraram Itens pendentes, a pergunta se eles passam para a
+    /// próxima lista, com os botões <c>Passar</c> e <c>Deixar</c>. Nomes de pendentes demais ficam num "e mais N".
+    /// </summary>
+    public static VisaoDaLista Conclusao(TipoDeLista tipo, ConclusaoDaLista conclusao)
+    {
+        var title = Concluida(tipo);
+        if (conclusao.Pendentes.Count == 0)
+            return new VisaoDaLista($"{title} ({conclusao.Comprados} comprados)", null);
+
+        var shown = conclusao.Pendentes.Take(MaxPendingNames).Select(Truncated).ToList();
+        var names = string.Join(", ", shown);
+        if (conclusao.Pendentes.Count > shown.Count)
+            names += $" e mais {conclusao.Pendentes.Count - shown.Count}";
+
+        var token = ListToken(tipo, conclusao.Lista!.CriadaEm.ToUnixTimeSeconds());
+        var buttons = new InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton.WithCallbackData("Passar", $"{CallbackPrefix}:{PassAction}:{token}"),
+                InlineKeyboardButton.WithCallbackData("Deixar", $"{CallbackPrefix}:{LeaveAction}:{token}"),
+            ],
+        ]);
+        return new VisaoDaLista($"{title}. Ficaram {conclusao.Pendentes.Count} pendentes: {names}. Passo para a próxima lista {tipo.ComArtigo()}?", buttons);
+    }
+
+    /// <summary>A mensagem da pergunta depois de <c>Passar</c>.</summary>
+    public static string PendentesPassaram(TipoDeLista tipo, int passaram) =>
+        passaram == 0
+            ? $"{Concluida(tipo)}. Nenhum pendente para passar"
+            : $"{Concluida(tipo)}. {passaram} pendentes passaram para a lista {tipo.ComArtigo()}";
+
+    /// <summary>A mensagem da pergunta depois de <c>Deixar</c>.</summary>
+    public static string PendentesFicaram(TipoDeLista tipo) => $"{Concluida(tipo)}. Os pendentes ficaram na lista concluída";
+
+    /// <summary>A resposta a <c>/feito</c> quando não há lista ativa do tipo.</summary>
+    public static string SemListaAtiva(TipoDeLista tipo) => $"Não há lista {tipo.ComArtigo()} ativa";
+
+    private static string Concluida(TipoDeLista tipo) => $"✅ Lista {tipo.ComArtigo()} concluída";
 
     /// <summary>
     /// A resposta a uma adição, sem as partes vazias:

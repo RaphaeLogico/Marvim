@@ -34,6 +34,18 @@ public enum ResultadoDoToque
 /// <param name="Lista">A lista como ficou (ou como está, se nada foi gravado); null quando ela não existe ou já foi concluída.</param>
 public sealed record ToqueNoItem(ResultadoDoToque Resultado, ListaComItens? Lista);
 
+/// <summary>O que concluir a lista fez.</summary>
+/// <param name="Lista">A lista que foi concluída; null se não havia lista ativa do tipo (e nada foi gravado).</param>
+/// <param name="Comprados">Quantos Itens estavam marcados como comprados.</param>
+/// <param name="Pendentes">Os Itens que não foram comprados, como estão no arquivo.</param>
+public sealed record ConclusaoDaLista(ListaDeCompras? Lista, int Comprados, IReadOnlyList<string> Pendentes);
+
+/// <summary>O que passar os pendentes de uma lista concluída fez.</summary>
+/// <param name="ListaInexistente">Nenhuma lista tem o <c>criada_em</c> do botão; nada foi gravado.</param>
+/// <param name="Passaram">Quantos Itens ainda estavam pendentes na lista concluída (todos estão, agora, na lista ativa).</param>
+/// <param name="Mudou">A lista ativa foi criada ou recebeu Itens.</param>
+public sealed record PassagemDosPendentes(bool ListaInexistente, int Passaram, bool Mudou);
+
 /// <summary>
 /// Guarda as Listas de Compras em <c>Compras/</c> no Vault, um arquivo por lista, mais o Painel de Compras. O arquivo é a fonte
 /// da verdade: cada operação relê o disco, então o que o usuário editou à mão no Obsidian vale. As gravações são atômicas.
@@ -44,6 +56,7 @@ public sealed class ListaDeComprasStore(string vaultPath, ILogger logger, TimeSp
     private const string TipoKey = "tipo";
     private const string StatusKey = "status";
     private const string CriadaEmKey = "criada_em";
+    private const string ConcluidaEmKey = "concluida_em";
 
     /// <summary>
     /// Acrescenta os Itens à lista ativa do tipo, criando a lista se não houver uma. Um Item que já está pendente não entra de novo
@@ -53,16 +66,7 @@ public sealed class ListaDeComprasStore(string vaultPath, ILogger logger, TimeSp
     /// </summary>
     public async Task<ResultadoDaAdicao?> AddAsync(TipoDeLista tipo, IReadOnlyList<string> itens, DateTimeOffset now, CancellationToken ct)
     {
-        ResultadoDaAdicao? result = null;
-        var saved = await Retentativa.TryAsync(
-            async () => result = await AddOnceAsync(tipo, itens, now, ct), logger, $"anotar na lista {tipo.ComArtigo()}", retryDelay, ct);
-        if (!saved)
-            return null;
-
-        if (result!.Mudou)
-            await RebuildPainelAsync(ct);
-
-        return result;
+        return await RunAsync(() => AddOnceAsync(tipo, itens, now, ct), $"anotar na lista {tipo.ComArtigo()}", result => result.Mudou, ct);
     }
 
     private async Task<ResultadoDaAdicao> AddOnceAsync(TipoDeLista tipo, IReadOnlyList<string> itens, DateTimeOffset now, CancellationToken ct)
@@ -104,25 +108,77 @@ public sealed class ListaDeComprasStore(string vaultPath, ILogger logger, TimeSp
     /// </summary>
     public async Task<ToqueNoItem?> ToggleAsync(BotaoDeItem botao, CancellationToken ct)
     {
-        ToqueNoItem? result = null;
-        var saved = await Retentativa.TryAsync(
-            async () => result = await ToggleOnceAsync(botao, ct), logger, "marcar o Item da lista", retryDelay, ct);
-        if (!saved)
-            return null;
-
-        if (result!.Resultado == ResultadoDoToque.Alternado)
-            await RebuildPainelAsync(ct);
-
-        return result;
+        return await RunAsync(() => ToggleOnceAsync(botao, ct), "marcar o Item da lista", result => result.Resultado == ResultadoDoToque.Alternado, ct);
     }
+
+    /// <summary>
+    /// Dá a lista ativa do tipo por concluída: o <c>status</c> vira <c>concluida</c> e entra o <c>concluida_em</c>. Os Itens ficam
+    /// como estão (os pendentes continuam <c>- [ ]</c>, como registro do que faltou). Tenta até <see cref="Retentativa.MaxAttempts"/>
+    /// vezes e devolve null se todas falharem; sem lista ativa devolve uma conclusão sem lista.
+    /// <see cref="OperationCanceledException"/> é a única exceção deixada passar (o bot está sendo desligado).
+    /// </summary>
+    public async Task<ConclusaoDaLista?> ConcludeAsync(TipoDeLista tipo, DateTimeOffset now, CancellationToken ct)
+    {
+        return await RunAsync(() => ConcludeOnceAsync(tipo, now, ct), $"concluir a lista {tipo.ComArtigo()}", result => result.Lista is not null, ct);
+    }
+
+    private async Task<ConclusaoDaLista> ConcludeOnceAsync(TipoDeLista tipo, DateTimeOffset now, CancellationToken ct)
+    {
+        if (FindList(listas => ActiveOf(listas, tipo)) is not { } ativa)
+            return new ConclusaoDaLista(null, 0, []);
+
+        var text = await File.ReadAllTextAsync(ativa.Path, ct);
+        var items = ChecklistDeCompras.Items(text);
+        var updated = VaultFiles.WithFrontmatterProperties(text, new Dictionary<string, string>
+        {
+            [StatusKey] = StatusDaLista.Concluida.ToText(),
+            [ConcluidaEmKey] = FusoLisboa.Iso(now),
+        });
+        await VaultFiles.ReplaceAtomicallyAsync(ativa.Path, updated, ct);
+        return new ConclusaoDaLista(ativa, items.Count(i => i.Marcado), ChecklistDeCompras.PendingTexts(items));
+    }
+
+    /// <summary>
+    /// Leva os Itens que ainda estão pendentes na lista concluída do botão para a lista ativa do mesmo tipo no momento (criando-a se
+    /// não houver), com as regras de duplicata de <see cref="AddAsync"/>. Os Itens continuam pendentes na lista concluída. Tenta até
+    /// <see cref="Retentativa.MaxAttempts"/> vezes e devolve null se todas falharem.
+    /// <see cref="OperationCanceledException"/> é a única exceção deixada passar (o bot está sendo desligado).
+    /// </summary>
+    public async Task<PassagemDosPendentes?> PassPendingAsync(BotaoDeConclusao botao, DateTimeOffset now, CancellationToken ct)
+    {
+        return await RunAsync(
+            () => PassPendingOnceAsync(botao, now, ct), $"passar os pendentes da lista {botao.Tipo.ComArtigo()}", result => result.Mudou, ct);
+    }
+
+    private async Task<PassagemDosPendentes> PassPendingOnceAsync(BotaoDeConclusao botao, DateTimeOffset now, CancellationToken ct)
+    {
+        // Passar é da lista concluída, não da que já começou depois dela.
+        if (FindByButton(botao.Tipo, botao.CriadaEm, StatusDaLista.Concluida) is not { } origem)
+            return new PassagemDosPendentes(ListaInexistente: true, 0, Mudou: false);
+
+        var pendentes = ChecklistDeCompras.PendingTexts(ChecklistDeCompras.Items(await File.ReadAllTextAsync(origem.Path, ct)));
+        if (pendentes.Count == 0)
+            return new PassagemDosPendentes(ListaInexistente: false, 0, Mudou: false);
+
+        var adicao = await AddOnceAsync(botao.Tipo, pendentes, now, ct);
+        return new PassagemDosPendentes(ListaInexistente: false, pendentes.Count, adicao.Mudou);
+    }
+
+    /// <summary>
+    /// A lista a que um botão se refere (tipo e <c>criada_em</c> em segundos Unix). Duas listas do mesmo tipo podem ter nascido no
+    /// mesmo segundo (uma foi concluída e a outra começou logo em seguida): <paramref name="status"/> diz de qual o botão é. Se
+    /// nenhuma tem esse estado (o usuário mexeu no arquivo), vale a outra.
+    /// </summary>
+    private ListaDeCompras? FindByButton(TipoDeLista tipo, long criadaEm, StatusDaLista status) =>
+        FindList(listas => listas
+            .Where(l => l.Tipo == tipo && l.CriadaEm.ToUnixTimeSeconds() == criadaEm)
+            .OrderBy(l => l.Status == status ? 0 : 1)
+            .FirstOrDefault());
 
     private async Task<ToqueNoItem> ToggleOnceAsync(BotaoDeItem botao, CancellationToken ct)
     {
-        // Se a lista do botão foi concluída e outra do mesmo tipo nasceu no mesmo segundo, o botão é da ativa: é a que o usuário vê.
-        var lista = FindList(listas => listas
-            .Where(l => l.Tipo == botao.Tipo && l.CriadaEm.ToUnixTimeSeconds() == botao.CriadaEm)
-            .OrderBy(l => l.Status == StatusDaLista.Ativa ? 0 : 1)
-            .FirstOrDefault());
+        // O botão de Item é da lista que o usuário vê: a ativa.
+        var lista = FindByButton(botao.Tipo, botao.CriadaEm, StatusDaLista.Ativa);
         if (lista is null)
             return new ToqueNoItem(ResultadoDoToque.ListaInexistente, null);
 
@@ -137,6 +193,26 @@ public sealed class ListaDeComprasStore(string vaultPath, ILogger logger, TimeSp
         var updated = ChecklistDeCompras.Toggle(text, item.Linha);
         await VaultFiles.ReplaceAtomicallyAsync(lista.Path, updated, ct);
         return new ToqueNoItem(ResultadoDoToque.Alternado, new ListaComItens(lista, ChecklistDeCompras.Items(updated)));
+    }
+
+    /// <summary>
+    /// Roda uma operação do store com a retentativa de sempre e, se ela mudou alguma lista, refaz o Painel (de melhor esforço).
+    /// Devolve null se todas as tentativas falharem.
+    /// </summary>
+    /// <param name="description">O que a operação faz, no infinitivo, para o log.</param>
+    /// <param name="changedLists">Diz, pelo resultado, se alguma lista foi criada ou alterada e o Painel precisa ser refeito.</param>
+    private async Task<T?> RunAsync<T>(Func<Task<T>> operation, string description, Func<T, bool> changedLists, CancellationToken ct)
+        where T : class
+    {
+        T? result = null;
+        var saved = await Retentativa.TryAsync(async () => result = await operation(), logger, description, retryDelay, ct);
+        if (!saved)
+            return null;
+
+        if (changedLists(result!))
+            await RebuildPainelAsync(ct);
+
+        return result;
     }
 
     /// <summary>
@@ -200,7 +276,9 @@ public sealed class ListaDeComprasStore(string vaultPath, ILogger logger, TimeSp
             return null;
         }
 
-        return new ListaDeCompras(tipo, status, criadaEm, file);
+        // Um concluida_em ausente ou ilegível não esconde a lista: ela só fica sem data no Histórico.
+        DateTimeOffset? concluidaEm = FusoLisboa.TryParse(Unquoted(properties, ConcluidaEmKey) ?? "", out var concluida) ? concluida : null;
+        return new ListaDeCompras(tipo, status, criadaEm, file, concluidaEm);
     }
 
     private static string? Unquoted(Dictionary<string, string> properties, string key) =>
@@ -237,7 +315,8 @@ public sealed class ListaDeComprasStore(string vaultPath, ILogger logger, TimeSp
                 return;
             }
 
-            var content = PainelDeCompras.Render(ActiveOf(listas, TipoDeLista.Semana), ActiveOf(listas, TipoDeLista.Mes));
+            var content = PainelDeCompras.Render(
+                ActiveOf(listas, TipoDeLista.Semana), ActiveOf(listas, TipoDeLista.Mes), listas.Where(l => l.Status == StatusDaLista.Concluida));
             var path = Path.Combine(folder, PainelDeCompras.FileName);
             if (!File.Exists(path))
                 await File.WriteAllTextAsync(path, content, VaultFiles.Utf8NoBom, ct);

@@ -21,6 +21,7 @@ public sealed class TelegramUpdateHandler(
     private const string StartCommand = "/start";
     private const string ReminderCommand = "/" + LembreteMensagens.CommandName;
     private const string ShoppingCommand = "/" + ComprasMensagens.CommandName;
+    private const string ShoppingDoneCommand = "/" + ComprasMensagens.FinishCommandName;
     private const string NoteCreatedReply = "✅ Nota criada";
     private const string UnsupportedContentReply = "Por enquanto só aceito texto e imagens";
     private const string ImageTitle = "Imagem";
@@ -124,6 +125,9 @@ public sealed class TelegramUpdateHandler(
 
         if (ComprasMensagens.TryParseToque(callback.Data, out var itemButton))
             return await ToggleShoppingItemAsync(itemButton, ct);
+
+        if (ComprasMensagens.TryParseConclusao(callback.Data, out var pendingButton))
+            return await ResolvePendingItemsAsync(pendingButton, ct);
 
         return new Resposta(Callback: new RespostaDeCallback());
     }
@@ -406,6 +410,8 @@ public sealed class TelegramUpdateHandler(
             StartCommand => Resposta.Texto(WelcomeReply),
             ReminderCommand => await CreateReminderAsync(message, parts.Length > 1 ? parts[1].Trim() : "", ct),
             ShoppingCommand => await HandleShoppingAsync(parts.Length > 1 ? parts[1] : "", ct),
+            // O /feito sozinho é o /compras /feito; com mais alguma coisa, cai nas regras de uso do /compras.
+            ShoppingDoneCommand => await HandleShoppingAsync($"{ShoppingDoneCommand} {(parts.Length > 1 ? parts[1] : "")}", ct),
             _ => Resposta.Texto(UnknownCommandReply),
         };
     }
@@ -424,9 +430,47 @@ public sealed class TelegramUpdateHandler(
                 : Resposta.Texto(ComprasMensagens.Adicao(tipo, result));
         }
 
+        if (ComprasMensagens.TryParseConcluir(arguments, out var concluirTipo))
+            return await ConcludeShoppingListAsync(concluirTipo, ct);
+
         return ComprasMensagens.TryParseVer(arguments, out var only)
             ? ShowShoppingLists(only)
             : Resposta.Texto(ComprasMensagens.UsageReply);
+    }
+
+    /// <summary>
+    /// Conclui a lista ativa do tipo (o usuário fez a compra). Se sobraram Itens pendentes, a lista já fica concluída e a pergunta
+    /// <c>Passar</c>/<c>Deixar</c> só decide para onde eles vão.
+    /// </summary>
+    private async Task<Resposta> ConcludeShoppingListAsync(TipoDeLista tipo, CancellationToken ct)
+    {
+        var conclusao = await _compras.ConcludeAsync(tipo, NowInLisbon, ct);
+        if (conclusao is null)
+            return Resposta.Texto(ComprasMensagens.SaveFailedReply);
+
+        if (conclusao.Lista is null)
+            return Resposta.Texto(ComprasMensagens.SemListaAtiva(tipo));
+
+        var visao = ComprasMensagens.Conclusao(tipo, conclusao);
+        return new Resposta(Envio: new EnvioDeTexto(visao.Texto, visao.Teclado));
+    }
+
+    /// <summary>
+    /// O toque em <c>Passar</c> ou <c>Deixar</c> na pergunta de <c>/feito</c>. <c>Deixar</c> só edita a mensagem (os Itens já estão na
+    /// lista concluída); <c>Passar</c> leva os que ainda estão pendentes para a lista ativa do tipo.
+    /// </summary>
+    private async Task<Resposta> ResolvePendingItemsAsync(BotaoDeConclusao botao, CancellationToken ct)
+    {
+        if (!botao.Passar)
+            return new Resposta(Edicao: new EdicaoDeMensagem(ComprasMensagens.PendentesFicaram(botao.Tipo)), Callback: new RespostaDeCallback());
+
+        var passagem = await _compras.PassPendingAsync(botao, NowInLisbon, ct);
+        if (passagem is null)
+            return Toast(ComprasMensagens.SaveFailedReply);
+
+        return passagem.ListaInexistente
+            ? Toast(ComprasMensagens.ListNotFoundToast)
+            : new Resposta(Edicao: new EdicaoDeMensagem(ComprasMensagens.PendentesPassaram(botao.Tipo, passagem.Passaram)), Callback: new RespostaDeCallback());
     }
 
     /// <summary>Mostra a lista ativa da Semana e a do Mês (ou só a do Mês), cada uma numa mensagem.</summary>

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace MarvimAssistant;
 
 /// <summary>
@@ -11,12 +13,28 @@ public static class PainelDeCompras
 
     public static string FileName => FileStem + ".md";
 
-    /// <summary>O texto do Painel para as listas ativas dadas (null: nenhuma ativa daquele tipo).</summary>
-    public static string Render(ListaDeCompras? semana, ListaDeCompras? mes) =>
-        "## Ativas\n\n" +
-        $"- Semana: {Link(semana)}\n" +
-        $"- Mês: {Link(mes)}\n\n" +
-        "## Histórico\n";
+    /// <summary>
+    /// O texto do Painel para as listas ativas dadas (null: nenhuma ativa daquele tipo) e as concluídas, que formam o Histórico do
+    /// <c>concluida_em</c> mais recente para o mais antigo (uma lista sem data vem depois, pela data de criação).
+    /// </summary>
+    public static string Render(ListaDeCompras? semana, ListaDeCompras? mes, IEnumerable<ListaDeCompras> concluidas)
+    {
+        var historico = string.Concat(concluidas
+            .OrderByDescending(l => l.ConcluidaEm is not null)
+            .ThenByDescending(l => l.ConcluidaEm ?? l.CriadaEm)
+            .ThenByDescending(l => l.Path, StringComparer.Ordinal)
+            .Select(l => $"- {Link(l)}{Quando(l)}\n"));
+        var text = "## Ativas\n\n" +
+                   $"- Semana: {Link(semana)}\n" +
+                   $"- Mês: {Link(mes)}\n\n" +
+                   "## Histórico\n";
+        return historico.Length == 0 ? text : text + "\n" + historico;
+    }
+
+    private static string Quando(ListaDeCompras lista) =>
+        lista.ConcluidaEm is { } quando
+            ? $" (concluída em {FusoLisboa.ToLisbon(quando).ToString("dd'/'MM'/'yyyy", CultureInfo.InvariantCulture)})"
+            : "";
 
     private static string Link(ListaDeCompras? lista)
     {

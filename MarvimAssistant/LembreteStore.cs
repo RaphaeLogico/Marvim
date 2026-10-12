@@ -320,45 +320,9 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
     }
 
     /// <summary>
-    /// Troca o valor de algumas propriedades do frontmatter (e acrescenta as que o usuário apagou) e mantém o resto do
-    /// arquivo como está: outras propriedades, ordem, quebras de linha e o texto. Grava num arquivo temporário e o põe
-    /// no lugar com <see cref="File.Replace(string, string, string?)"/>, para nunca deixar um Lembrete pela metade.
+    /// Troca o valor de algumas propriedades do frontmatter do Lembrete (e acrescenta as que o usuário apagou) e mantém o resto do
+    /// arquivo como está. Grava de forma atômica, para nunca deixar um Lembrete pela metade.
     /// </summary>
-    private static async Task RewriteFrontmatterAsync(string path, IReadOnlyDictionary<string, string> changes, CancellationToken ct)
-    {
-        var lines = (await File.ReadAllTextAsync(path, ct)).Split('\n').ToList();
-        var pending = new Dictionary<string, string>(changes);
-        var opened = false;
-        var closing = -1;
-        for (var i = 0; i < lines.Count; i++)
-        {
-            var line = lines[i].TrimEnd();
-            if (line == VaultFiles.FrontmatterDelimiter)
-            {
-                if (opened)
-                {
-                    closing = i;
-                    break;
-                }
-
-                opened = true;
-            }
-            else if (opened && line.IndexOf(':') is var colon and > 0 && pending.Remove(line[..colon].Trim(), out var value))
-            {
-                lines[i] = $"{line[..colon].Trim()}: {value}{LineEnding(lines[i])}";
-            }
-        }
-
-        if (closing < 0)
-            throw new IOException($"O frontmatter de {path} não fecha; o Lembrete não foi alterado");
-
-        var ending = LineEnding(lines[closing]);
-        foreach (var (key, value) in pending)
-            lines.Insert(closing++, $"{key}: {value}{ending}");
-
-        await VaultFiles.ReplaceAtomicallyAsync(path, string.Join('\n', lines), ct);
-    }
-
-    /// <summary>O <c>\r</c> que sobra no fim da linha quando o arquivo usa CRLF, para a linha reescrita manter o padrão.</summary>
-    private static string LineEnding(string line) => line.EndsWith('\r') ? "\r" : "";
+    private static async Task RewriteFrontmatterAsync(string path, IReadOnlyDictionary<string, string> changes, CancellationToken ct) =>
+        await VaultFiles.ReplaceAtomicallyAsync(path, VaultFiles.WithFrontmatterProperties(await File.ReadAllTextAsync(path, ct), changes), ct);
 }
