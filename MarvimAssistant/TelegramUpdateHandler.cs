@@ -20,6 +20,7 @@ public sealed class TelegramUpdateHandler(
 {
     private const string StartCommand = "/start";
     private const string ReminderCommand = "/" + LembreteMensagens.CommandName;
+    private const string ShoppingCommand = "/" + ComprasMensagens.CommandName;
     private const string NoteCreatedReply = "✅ Nota criada";
     private const string UnsupportedContentReply = "Por enquanto só aceito texto e imagens";
     private const string ImageTitle = "Imagem";
@@ -48,6 +49,7 @@ public sealed class TelegramUpdateHandler(
     private readonly HubStore _hubs = new(vaultPath, logger);
     private readonly ApelidoStore _apelidos = new(vaultPath, logger);
     private readonly AnexoStore _anexos = new(vaultPath);
+    private readonly ListaDeComprasStore _compras = new(vaultPath, logger, retryDelay);
 
     /// <remarks>
     /// Não lança por falhas de gravação: elas viram a resposta de erro. A única exceção deliberada é
@@ -400,8 +402,21 @@ public sealed class TelegramUpdateHandler(
         {
             StartCommand => Resposta.Texto(WelcomeReply),
             ReminderCommand => await CreateReminderAsync(message, parts.Length > 1 ? parts[1].Trim() : "", ct),
+            ShoppingCommand => await AddShoppingItemsAsync(parts.Length > 1 ? parts[1] : "", ct),
             _ => Resposta.Texto(UnknownCommandReply),
         };
+    }
+
+    /// <summary>Anota Itens na Lista de Compras da Semana ou do Mês. Uma lista não é uma Nota: o texto não ganha Categorias nem Hub.</summary>
+    private async Task<Resposta> AddShoppingItemsAsync(string arguments, CancellationToken ct)
+    {
+        if (!ComprasMensagens.TryParseAdicao(arguments, out var tipo, out var itens))
+            return Resposta.Texto(ComprasMensagens.UsageReply);
+
+        var result = await _compras.AddAsync(tipo, itens, NowInLisbon, ct);
+        return result is null
+            ? Resposta.Texto(ComprasMensagens.SaveFailedReply)
+            : Resposta.Texto(ComprasMensagens.Adicao(tipo, result));
     }
 
     /// <summary>

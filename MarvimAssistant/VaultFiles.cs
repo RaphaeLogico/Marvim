@@ -8,6 +8,7 @@ public static class VaultFiles
     public const string InboxFolder = "inbox";
     public const string HubsFolder = "Hubs";
     public const string LembretesFolder = "Lembretes";
+    public const string ComprasFolder = "Compras";
     public const string AnexosFolder = "Anexos";
 
     /// <summary>A linha que abre e fecha o frontmatter YAML de uma nota.</summary>
@@ -30,6 +31,37 @@ public static class VaultFiles
     /// <summary>Falhas esperadas ao mexer em arquivos: disco, permissão, ou um nome que o sistema não aceita.</summary>
     public static bool IsFileSystemError(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
+
+    /// <summary>As linhas do texto sem o fim de linha; <paramref name="crlf"/> diz se o arquivo usa o padrão do Windows.</summary>
+    public static List<string> SplitLines(string text, out bool crlf)
+    {
+        crlf = text.Contains("\r\n");
+        return text.Replace("\r\n", "\n").Split('\n').ToList();
+    }
+
+    /// <summary>
+    /// As propriedades do frontmatter (<c>chave: valor</c>) e o texto que vem depois dele, ou null se o texto
+    /// não começa com um frontmatter fechado.
+    /// </summary>
+    public static (Dictionary<string, string> Properties, string Body)? ParseFrontmatter(string text)
+    {
+        var lines = text.Split('\n');
+        if (lines[0].TrimEnd() != FrontmatterDelimiter)
+            return null;
+
+        var properties = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 1; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            if (line.TrimEnd() == FrontmatterDelimiter)
+                return (properties, string.Join('\n', lines[(i + 1)..]).Trim());
+
+            if (line.IndexOf(':') is var colon and > 0)
+                properties[line[..colon].Trim()] = line[(colon + 1)..].Trim();
+        }
+
+        return null; // Frontmatter nunca fechado.
+    }
 
     /// <summary>Grava um texto num arquivo Markdown novo, sem nunca sobrescrever outro. Devolve o caminho gravado. Ver <see cref="WriteNewFileAsync(string, string, string, Func{Stream, Task}, CancellationToken)"/>.</summary>
     public static Task<string> WriteNewFileAsync(string directory, string fileStem, string content, CancellationToken ct) =>

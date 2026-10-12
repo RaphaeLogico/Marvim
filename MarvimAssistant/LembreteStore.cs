@@ -272,7 +272,7 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
 
     private Lembrete? TryRead(string file)
     {
-        if (ReadFile(file) is not { } parts)
+        if (VaultFiles.ParseFrontmatter(File.ReadAllText(file)) is not { } parts)
             return null; // Não começa com frontmatter: nota qualquer na pasta.
 
         var (properties, body) = parts;
@@ -317,30 +317,6 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
         }
 
         return new Lembrete(messageId, status, remindAt, file, body, attempts, nextAttempt);
-    }
-
-    /// <summary>
-    /// As propriedades do frontmatter (<c>chave: valor</c>) e o texto que vem depois dele, ou null se o arquivo
-    /// não começa com um frontmatter fechado.
-    /// </summary>
-    private static (Dictionary<string, string> Properties, string Body)? ReadFile(string file)
-    {
-        var lines = File.ReadAllText(file).Split('\n');
-        if (lines[0].TrimEnd() != VaultFiles.FrontmatterDelimiter)
-            return null;
-
-        var properties = new Dictionary<string, string>(StringComparer.Ordinal);
-        for (var i = 1; i < lines.Length; i++)
-        {
-            var line = lines[i];
-            if (line.TrimEnd() == VaultFiles.FrontmatterDelimiter)
-                return (properties, string.Join('\n', lines[(i + 1)..]).Trim());
-
-            if (line.IndexOf(':') is var colon and > 0)
-                properties[line[..colon].Trim()] = line[(colon + 1)..].Trim();
-        }
-
-        return null; // Frontmatter nunca fechado.
     }
 
     /// <summary>

@@ -13,30 +13,8 @@ public sealed class InboxStore(string vaultPath, ILogger logger, TimeSpan? retry
     /// em vez de lançar, para que uma mensagem com erro permanente não trave as seguintes.
     /// <see cref="OperationCanceledException"/> é a única exceção deixada passar (o bot está sendo desligado).
     /// </summary>
-    public async Task<bool> SaveAsync(Nota nota, CancellationToken ct)
-    {
-        for (var attempt = 1; attempt <= Retentativa.MaxAttempts; attempt++)
-        {
-            try
-            {
-                await SaveOnceAsync(nota, ct);
-                return true;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                if (attempt == Retentativa.MaxAttempts)
-                {
-                    logger.LogError(ex, "Não foi possível salvar a mensagem {MessageId} depois de {Attempts} tentativas", nota.MessageId, attempt);
-                    return false;
-                }
-
-                logger.LogWarning(ex, "Falha ao salvar a mensagem {MessageId} (tentativa {Attempt} de {Max})", nota.MessageId, attempt, Retentativa.MaxAttempts);
-                await Task.Delay(retryDelay ?? Retentativa.DefaultDelay, ct);
-            }
-        }
-
-        return false;
-    }
+    public Task<bool> SaveAsync(Nota nota, CancellationToken ct) =>
+        Retentativa.TryAsync(() => SaveOnceAsync(nota, ct), logger, $"salvar a mensagem {nota.MessageId}", retryDelay, ct);
 
     private async Task SaveOnceAsync(Nota nota, CancellationToken ct)
     {

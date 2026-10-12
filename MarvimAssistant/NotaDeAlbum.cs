@@ -27,7 +27,7 @@ public static partial class NotaDeAlbum
     /// <summary>Os ids das mensagens do álbum que a Nota já guarda (<c>telegram_message_ids</c>); vazio se não é uma Nota de álbum.</summary>
     public static IReadOnlyList<int> MessageIds(string text)
     {
-        var lines = Normalize(text, out _);
+        var lines = VaultFiles.SplitLines(text, out _);
         var index = IndexOfProperty(lines, Nota.MessageIdsKey);
         if (index < 0)
             return [];
@@ -46,7 +46,7 @@ public static partial class NotaDeAlbum
     public static string AddImage(
         string text, int messageId, string anexo, string caption, IReadOnlyList<Hashtag> hashtags, IReadOnlyList<string> hubNames)
     {
-        var lines = Normalize(text, out var crlf);
+        var lines = VaultFiles.SplitLines(text, out var crlf);
         if (lines[0] != VaultFiles.FrontmatterDelimiter || IndexOfClosing(lines) < 0)
             throw new InvalidDataException("A Nota não tem um frontmatter fechado; o Marvim não a altera.");
 
@@ -60,13 +60,6 @@ public static partial class NotaDeAlbum
         var captionAtEnd = !string.IsNullOrWhiteSpace(caption) && !InsertCaption(lines, caption);
         AppendLink(lines, anexo, blankLineBefore: captionAtEnd);
         return string.Join(crlf ? "\r\n" : "\n", lines);
-    }
-
-    /// <summary>As linhas do texto sem o fim de linha; <paramref name="crlf"/> diz se o arquivo usa o padrão do Windows.</summary>
-    private static List<string> Normalize(string text, out bool crlf)
-    {
-        crlf = text.Contains("\r\n");
-        return text.Replace("\r\n", "\n").Split('\n').ToList();
     }
 
     /// <summary>O índice do <c>---</c> que fecha o frontmatter, ou -1.</summary>
