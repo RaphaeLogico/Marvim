@@ -15,6 +15,25 @@ public sealed record ResultadoDaAdicao(
     public bool Mudou => ListaCriada || Adicionados.Count > 0 || Voltaram.Count > 0;
 }
 
+/// <summary>O que o toque num botão de Item fez.</summary>
+public enum ResultadoDoToque
+{
+    /// <summary>O Item foi marcado ou desmarcado.</summary>
+    Alternado,
+
+    /// <summary>O Item do botão não está mais na lista (o usuário a editou no Obsidian); nada foi gravado.</summary>
+    ItemMudou,
+
+    /// <summary>A lista do botão já foi concluída; nada foi gravado.</summary>
+    ListaConcluida,
+
+    /// <summary>Nenhuma lista tem o <c>criada_em</c> do botão.</summary>
+    ListaInexistente,
+}
+
+/// <param name="Lista">A lista como ficou (ou como está, se nada foi gravado); null quando ela não existe ou já foi concluída.</param>
+public sealed record ToqueNoItem(ResultadoDoToque Resultado, ListaComItens? Lista);
+
 /// <summary>
 /// Guarda as Listas de Compras em <c>Compras/</c> no Vault, um arquivo por lista, mais o Painel de Compras. O arquivo é a fonte
 /// da verdade: cada operação relê o disco, então o que o usuário editou à mão no Obsidian vale. As gravações são atômicas.
@@ -52,13 +71,7 @@ public sealed class ListaDeComprasStore(string vaultPath, ILogger logger, TimeSp
             throw new DirectoryNotFoundException($"Vault não encontrado: {vaultPath}");
 
         var folder = Directory.CreateDirectory(Path.Combine(vaultPath, VaultFiles.ComprasFolder)).FullName;
-        var (listas, unreadable) = ReadLists(folder);
-        var ativa = ActiveOf(listas, tipo);
-
-        // Um arquivo que não pôde ser lido (o Obsidian pode estar segurando-o) pode ser justamente a lista ativa: criar outra a duplicaria.
-        if (ativa is null && unreadable)
-            throw new IOException($"Não foi possível ler todas as listas; a lista ativa {tipo.ComArtigo()} pode estar entre as ilegíveis");
-
+        var ativa = FindList(listas => ActiveOf(listas, tipo));
         if (ativa is null)
         {
             var stem = $"{tipo.NomeDoArquivo()} {now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
@@ -74,6 +87,75 @@ public sealed class ListaDeComprasStore(string vaultPath, ILogger logger, TimeSp
             await VaultFiles.ReplaceAtomicallyAsync(ativa.Path, ChecklistDeCompras.Apply(text, reativar, result.Adicionados), ct);
 
         return result;
+    }
+
+    /// <summary>A lista ativa do tipo com os Itens que o arquivo tem agora; null se não há lista ativa.</summary>
+    /// <exception cref="IOException">Algum arquivo de <c>Compras/</c> não pôde ser lido e a lista ativa não apareceu entre os outros.</exception>
+    public ListaComItens? ReadActive(TipoDeLista tipo) =>
+        FindList(listas => ActiveOf(listas, tipo)) is { } ativa
+            ? new ListaComItens(ativa, ChecklistDeCompras.Items(File.ReadAllText(ativa.Path)))
+            : null;
+
+    /// <summary>
+    /// Marca como comprado o Item que o botão aponta, ou o desmarca. Se a posição do botão não bate (o usuário mexeu na lista no
+    /// Obsidian), o Item é procurado pela assinatura. Tenta até <see cref="Retentativa.MaxAttempts"/> vezes e devolve null se
+    /// todas falharem.
+    /// <see cref="OperationCanceledException"/> é a única exceção deixada passar (o bot está sendo desligado).
+    /// </summary>
+    public async Task<ToqueNoItem?> ToggleAsync(BotaoDeItem botao, CancellationToken ct)
+    {
+        ToqueNoItem? result = null;
+        var saved = await Retentativa.TryAsync(
+            async () => result = await ToggleOnceAsync(botao, ct), logger, "marcar o Item da lista", retryDelay, ct);
+        if (!saved)
+            return null;
+
+        if (result!.Resultado == ResultadoDoToque.Alternado)
+            await RebuildPainelAsync(ct);
+
+        return result;
+    }
+
+    private async Task<ToqueNoItem> ToggleOnceAsync(BotaoDeItem botao, CancellationToken ct)
+    {
+        // Se a lista do botão foi concluída e outra do mesmo tipo nasceu no mesmo segundo, o botão é da ativa: é a que o usuário vê.
+        var lista = FindList(listas => listas
+            .Where(l => l.Tipo == botao.Tipo && l.CriadaEm.ToUnixTimeSeconds() == botao.CriadaEm)
+            .OrderBy(l => l.Status == StatusDaLista.Ativa ? 0 : 1)
+            .FirstOrDefault());
+        if (lista is null)
+            return new ToqueNoItem(ResultadoDoToque.ListaInexistente, null);
+
+        if (lista.Status == StatusDaLista.Concluida)
+            return new ToqueNoItem(ResultadoDoToque.ListaConcluida, null);
+
+        var text = await File.ReadAllTextAsync(lista.Path, ct);
+        var items = ChecklistDeCompras.Items(text);
+        if (ChecklistDeCompras.FindItem(items, botao.Index, botao.Hash) is not { } item)
+            return new ToqueNoItem(ResultadoDoToque.ItemMudou, new ListaComItens(lista, items));
+
+        var updated = ChecklistDeCompras.Toggle(text, item.Linha);
+        await VaultFiles.ReplaceAtomicallyAsync(lista.Path, updated, ct);
+        return new ToqueNoItem(ResultadoDoToque.Alternado, new ListaComItens(lista, ChecklistDeCompras.Items(updated)));
+    }
+
+    /// <summary>
+    /// A lista que <paramref name="choose"/> escolhe entre as Listas de Compras do Vault, ou null se nenhuma (inclusive se a pasta
+    /// não existe). Um arquivo que não pôde ser lido (o Obsidian pode estar segurando-o) pode ser justamente a lista procurada, então,
+    /// se ela não aparece entre os outros, a busca falha: concluir que não existe levaria a criar outra, ou a dizer que sumiu.
+    /// </summary>
+    private ListaDeCompras? FindList(Func<List<ListaDeCompras>, ListaDeCompras?> choose)
+    {
+        var folder = Path.Combine(vaultPath, VaultFiles.ComprasFolder);
+        if (!Directory.Exists(folder))
+            return null;
+
+        var (listas, unreadable) = ReadLists(folder);
+        var found = choose(listas);
+        if (found is null && unreadable)
+            throw new IOException("Não foi possível ler todas as listas; a procurada pode estar entre as ilegíveis");
+
+        return found;
     }
 
     /// <summary>

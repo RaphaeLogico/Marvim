@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -34,6 +35,33 @@ public static partial class ChecklistDeCompras
         return new string(withoutMarks.ToArray()).Normalize(NormalizationForm.FormC).ToLowerInvariant();
     }
 
+    /// <summary>
+    /// Uma assinatura curta do Item (8 caracteres hexadecimais do texto normalizado), para o botão do Telegram achar o mesmo Item
+    /// mesmo que o usuário tenha mexido na lista no Obsidian.
+    /// </summary>
+    public static string HashOf(string item) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Normalize(item))).AsSpan(0, HashLength / 2));
+
+    /// <summary>Quantos caracteres hexadecimais tem a assinatura de <see cref="HashOf"/>.</summary>
+    public const int HashLength = 8;
+
+    /// <summary>
+    /// O Item que um botão aponta: o da posição <paramref name="index"/> se ele ainda tem a assinatura, senão o primeiro Item com
+    /// ela (o usuário mexeu na lista); null se o Item sumiu.
+    /// </summary>
+    public static ItemNoArquivo? FindItem(IReadOnlyList<ItemNoArquivo> items, int index, string hash) =>
+        index < items.Count && HashOf(items[index].Texto).Equals(hash, StringComparison.OrdinalIgnoreCase)
+            ? items[index]
+            : items.FirstOrDefault(item => HashOf(item.Texto).Equals(hash, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>O texto da lista com o Item da linha <paramref name="linha"/> marcado, se estava pendente, ou pendente, se estava marcado.</summary>
+    public static string Toggle(string text, int linha)
+    {
+        var lines = VaultFiles.SplitLines(text, out var crlf);
+        lines[linha] = Box().Replace(lines[linha], match => match.Groups[1].Value + (match.Groups[2].Value == " " ? "x" : " ") + match.Groups[3].Value);
+        return string.Join(crlf ? "\r\n" : "\n", lines);
+    }
+
     /// <summary>Os Itens do arquivo, na ordem: as linhas <c>- [ ] texto</c> e <c>- [x] texto</c> depois do frontmatter.</summary>
     public static IReadOnlyList<ItemNoArquivo> Items(string text)
     {
@@ -57,7 +85,7 @@ public static partial class ChecklistDeCompras
     {
         var lines = VaultFiles.SplitLines(text, out var crlf);
         foreach (var line in reativar)
-            lines[line] = MarkedBox().Replace(lines[line], "$1 $2");
+            lines[line] = Box().Replace(lines[line], "$1 $3");
 
         if (novos.Count > 0)
         {
@@ -146,6 +174,6 @@ public static partial class ChecklistDeCompras
     [GeneratedRegex(@"^\s*- \[([ xX])\][ \t]+(\S.*?)\s*$")]
     private static partial Regex ItemLine();
 
-    [GeneratedRegex(@"^(\s*- \[)[xX](\])")]
-    private static partial Regex MarkedBox();
+    [GeneratedRegex(@"^(\s*- \[)([ xX])(\])")]
+    private static partial Regex Box();
 }

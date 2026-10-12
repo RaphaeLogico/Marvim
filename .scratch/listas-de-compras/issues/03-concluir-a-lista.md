@@ -9,7 +9,7 @@
 - [ ] `/compras /feito` muda a lista ativa da Semana para `status: concluida` e acrescenta `concluida_em` (Lisboa, pelo `TimeProvider`) antes do `---` final, de forma atômica, preservando o resto do arquivo
 - [ ] `/feito` e `/feito@bot` sozinhos valem como `/compras /feito`; `/compras /mes /feito` conclui a do Mês; `/compras /feito arroz` responde o texto de uso
 - [ ] Sem pendentes: "✅ Lista da Semana concluída (N comprados)"
-- [ ] Com pendentes: "✅ Lista da Semana concluída. Ficaram N pendentes: a, b, c. Passo para a próxima lista da Semana?" com os botões `Passar` (`cmp:p:<lista>`) e `Deixar` (`cmp:d:<lista>`); a lista já fica concluída
+- [ ] Com pendentes: "✅ Lista da Semana concluída. Ficaram N pendentes: a, b, c. Passo para a próxima lista da Semana?" com os botões `Passar` (`cmp:p:<lista>`) e `Deixar` (`cmp:d:<lista>`), com `<lista>` no formato dos botões de Item (`s` ou `m` + `criada_em` em segundos Unix, como em `cmp:t:s1791466325:0:b4441a9b`); a lista já fica concluída
 - [ ] `Passar` acrescenta os pendentes à lista ativa do tipo no momento do toque (criando-a se preciso), com as regras de duplicata da adição, e edita a mensagem para "… N pendentes passaram para a lista da Semana", sem botões; os Itens continuam `- [ ]` na lista concluída
 - [ ] `Deixar` edita a mensagem para "… os pendentes ficaram na lista concluída", sem botões
 - [ ] Um `Passar` tocado de novo não duplica Itens

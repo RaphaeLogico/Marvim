@@ -1,4 +1,5 @@
 using Telegram.Bot;
+using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 
@@ -65,7 +66,17 @@ public sealed class TelegramPollingWorker(
         if (reply.Edicao is { } edit)
         {
             if (update.CallbackQuery?.Message is { } edited)
-                await bot.EditMessageText(edited.Chat.Id, edited.Id, edit.Texto, replyMarkup: edit.Teclado, cancellationToken: ct);
+            {
+                try
+                {
+                    await bot.EditMessageText(edited.Chat.Id, edited.Id, edit.Texto, replyMarkup: edit.Teclado, cancellationToken: ct);
+                }
+                catch (ApiRequestException ex) when (ex.Message.Contains("message is not modified", StringComparison.OrdinalIgnoreCase))
+                {
+                    // O texto e os botões novos são iguais aos que já estão na tela (a lista não mudou): não é uma falha, e o
+                    // callback abaixo ainda precisa ser respondido para encerrar o "carregando".
+                }
+            }
             else
                 logger.LogWarning("Edição descartada no update {UpdateId}: não há mensagem acessível para editar", update.Id);
         }

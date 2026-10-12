@@ -122,6 +122,9 @@ public sealed class TelegramUpdateHandler(
                 return await ScheduleReminderAsync(messageId, remindAt.Value, ct);
         }
 
+        if (ComprasMensagens.TryParseToque(callback.Data, out var itemButton))
+            return await ToggleShoppingItemAsync(itemButton, ct);
+
         return new Resposta(Callback: new RespostaDeCallback());
     }
 
@@ -402,21 +405,74 @@ public sealed class TelegramUpdateHandler(
         {
             StartCommand => Resposta.Texto(WelcomeReply),
             ReminderCommand => await CreateReminderAsync(message, parts.Length > 1 ? parts[1].Trim() : "", ct),
-            ShoppingCommand => await AddShoppingItemsAsync(parts.Length > 1 ? parts[1] : "", ct),
+            ShoppingCommand => await HandleShoppingAsync(parts.Length > 1 ? parts[1] : "", ct),
             _ => Resposta.Texto(UnknownCommandReply),
         };
     }
 
-    /// <summary>Anota Itens na Lista de Compras da Semana ou do Mês. Uma lista não é uma Nota: o texto não ganha Categorias nem Hub.</summary>
-    private async Task<Resposta> AddShoppingItemsAsync(string arguments, CancellationToken ct)
+    /// <summary>
+    /// O <c>/compras</c>: com Itens, anota-os na Lista de Compras da Semana ou do Mês; sem nada (ou só com <c>/mes</c>), mostra a lista.
+    /// Uma lista não é uma Nota: o texto não ganha Categorias nem Hub.
+    /// </summary>
+    private async Task<Resposta> HandleShoppingAsync(string arguments, CancellationToken ct)
     {
-        if (!ComprasMensagens.TryParseAdicao(arguments, out var tipo, out var itens))
-            return Resposta.Texto(ComprasMensagens.UsageReply);
+        if (ComprasMensagens.TryParseAdicao(arguments, out var tipo, out var itens))
+        {
+            var result = await _compras.AddAsync(tipo, itens, NowInLisbon, ct);
+            return result is null
+                ? Resposta.Texto(ComprasMensagens.SaveFailedReply)
+                : Resposta.Texto(ComprasMensagens.Adicao(tipo, result));
+        }
 
-        var result = await _compras.AddAsync(tipo, itens, NowInLisbon, ct);
-        return result is null
-            ? Resposta.Texto(ComprasMensagens.SaveFailedReply)
-            : Resposta.Texto(ComprasMensagens.Adicao(tipo, result));
+        return ComprasMensagens.TryParseVer(arguments, out var only)
+            ? ShowShoppingLists(only)
+            : Resposta.Texto(ComprasMensagens.UsageReply);
+    }
+
+    /// <summary>Mostra a lista ativa da Semana e a do Mês (ou só a do Mês), cada uma numa mensagem.</summary>
+    private Resposta ShowShoppingLists(TipoDeLista? only)
+    {
+        var tipos = only is { } one ? [one] : new[] { TipoDeLista.Semana, TipoDeLista.Mes };
+        var envios = new List<EnvioDeTexto>();
+        foreach (var tipo in tipos)
+        {
+            try
+            {
+                var visao = ComprasMensagens.Lista(tipo, _compras.ReadActive(tipo));
+                envios.Add(new EnvioDeTexto(visao.Texto, visao.Teclado));
+            }
+            catch (Exception ex) when (VaultFiles.IsFileSystemError(ex))
+            {
+                logger.LogError(ex, "Não foi possível ler a lista de compras {Tipo}", tipo.ComArtigo());
+                return Resposta.Texto(ComprasMensagens.ReadFailedReply);
+            }
+        }
+
+        return new Resposta(Envio: envios[0], SegundoEnvio: envios.Count > 1 ? envios[1] : null);
+    }
+
+    /// <summary>
+    /// O toque num botão de Item: marca ou desmarca o Item e edita a mensagem com a lista como ficou. Se o Item sumiu da lista
+    /// (o usuário a editou no Obsidian), a mensagem é refeita com a lista de agora e o aviso diz que ela mudou.
+    /// </summary>
+    private async Task<Resposta> ToggleShoppingItemAsync(BotaoDeItem botao, CancellationToken ct)
+    {
+        var toque = await _compras.ToggleAsync(botao, ct);
+        if (toque is null)
+            return Toast(ComprasMensagens.SaveFailedReply);
+
+        switch (toque.Resultado)
+        {
+            case ResultadoDoToque.Alternado or ResultadoDoToque.ItemMudou:
+                var visao = ComprasMensagens.Lista(botao.Tipo, toque.Lista);
+                return new Resposta(
+                    Edicao: new EdicaoDeMensagem(visao.Texto, visao.Teclado),
+                    Callback: new RespostaDeCallback(toque.Resultado == ResultadoDoToque.ItemMudou ? ComprasMensagens.ListChangedToast : null));
+            case ResultadoDoToque.ListaConcluida:
+                return Toast(ComprasMensagens.ListConcludedToast);
+            default:
+                return Toast(ComprasMensagens.ListNotFoundToast);
+        }
     }
 
     /// <summary>

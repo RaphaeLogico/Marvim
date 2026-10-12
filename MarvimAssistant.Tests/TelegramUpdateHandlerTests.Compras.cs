@@ -473,11 +473,8 @@ public sealed partial class TelegramUpdateHandlerTests
     // ----- Uso do comando -----
 
     [Theory]
-    [InlineData("/compras")]
-    [InlineData("/compras   ")]
     [InlineData("/compras ,,")]
     [InlineData("/compras - [ ]")]
-    [InlineData("/compras /mes")]
     [InlineData("/compras /feito")]
     [InlineData("/compras /feito arroz")]
     [InlineData("/compras /xyz")]
