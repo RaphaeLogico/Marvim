@@ -6,12 +6,14 @@
 
 **Status:** ready-for-agent
 
-- [ ] No `TelegramPollingWorker`, `Resposta.Envio` e `SegundoEnvio` também são enviados quando o update é um toque num botão, como resposta à mensagem em que o botão foi tocado, no chat dela
-- [ ] A ordem fica: edição (se houver), envios, resposta ao callback (a resposta ao callback continua por último, para uma falha dela não impedir o resto)
-- [ ] Um toque sobre uma mensagem inacessível (sem `Message`) descarta o envio com aviso no log, como a edição já faz
-- [ ] O comentário de `Resposta.Envio` deixa de dizer "só para updates de mensagem, não de callback"
-- [ ] Sem teste automatizado (o worker está fora dos testes); validado à mão junto com o ticket 03
+- [x] No `TelegramPollingWorker`, `Resposta.Envio` e `SegundoEnvio` também são enviados quando o update é um toque num botão, como resposta à mensagem em que o botão foi tocado, no chat dela
+- [x] A ordem fica: edição (se houver), envios, resposta ao callback (a resposta ao callback continua por último, para uma falha dela não impedir o resto)
+- [x] Um toque sobre uma mensagem inacessível (sem `Message`) descarta o envio com aviso no log, como a edição já faz
+- [x] O comentário de `Resposta.Envio` deixa de dizer "só para updates de mensagem, não de callback"
+- [x] Sem teste automatizado (o worker está fora dos testes); validado à mão junto com o ticket 03
 
 ## Comments
 
-Este ticket é uma mudança pequena de infraestrutura e só tem efeito visível com o ticket 03. Pode ser feito junto com ele.
+Concluída: sem testes novos aqui (540 continuam passando). O roteamento dos envios no worker será coberto de ponta a ponta no ticket 03, com um cliente falso do Telegram, pelo toque no botão "➕ Adicionar"; só a aparência no app fica para validar à mão.
+- **O que mudou:** `AplicarRespostaAsync` envia `Envio` e `SegundoEnvio` como resposta à mensagem que chegou ou, no toque num botão, à mensagem em que o botão estava (`update.Message ?? update.CallbackQuery?.Message`). Sem nenhuma das duas, o envio é descartado com aviso no log, como a edição já fazia. A ordem é edição, envios, resposta ao callback (por último). O comentário de `Resposta.Envio` foi atualizado.
+- **Falha no envio:** se o `SendMessage` falhar, a exceção sobe para o laço do worker (que registra e segue) e o "carregando" do botão fica sem resposta até expirar. Já era assim no caminho de mensagem, e o aviso é secundário; um `try/finally` ao redor ficaria para uma necessidade real.

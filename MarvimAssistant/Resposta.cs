@@ -7,7 +7,7 @@ namespace MarvimAssistant;
 /// ou de mensagem: o worker os tira do próprio update. Cada parte é opcional e pode vir combinada
 /// (por exemplo, editar a mensagem dos botões e responder ao callback).
 /// </summary>
-/// <param name="Envio">Texto novo, enviado como resposta à mensagem que chegou (só para updates de mensagem, não de callback).</param>
+/// <param name="Envio">Texto novo, enviado como resposta à mensagem que chegou (ou, no toque num botão, à mensagem em que o botão estava).</param>
 /// <param name="SegundoEnvio">Outro texto, enviado logo depois do primeiro: um teclado inline e um teclado de resposta não cabem na mesma mensagem.</param>
 /// <param name="Edicao">Novo texto da mensagem em que o usuário tocou num botão.</param>
 /// <param name="Callback">Resposta ao toque num botão; o Telegram mostra o "carregando" até recebê-la.</param>

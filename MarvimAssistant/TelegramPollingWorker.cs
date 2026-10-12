@@ -58,8 +58,9 @@ public sealed class TelegramPollingWorker(
 
     /// <summary>
     /// Traduz a <see cref="Resposta"/> em chamadas ao Telegram. O chat e a mensagem vêm do próprio update:
-    /// a resposta de texto vai para a mensagem que chegou, e a edição, para a mensagem em que o botão foi tocado.
-    /// O callback é respondido por último: uma falha dele ("query is too old", por exemplo) não pode impedir a edição.
+    /// a resposta de texto vai para a mensagem que chegou (ou, no toque num botão, para a mensagem em que o botão estava),
+    /// e a edição, para a mensagem em que o botão foi tocado.
+    /// O callback é respondido por último: uma falha dele ("query is too old", por exemplo) não pode impedir a edição nem os envios.
     /// </summary>
     private async Task AplicarRespostaAsync(Update update, Resposta reply, CancellationToken ct)
     {
@@ -81,11 +82,18 @@ public sealed class TelegramPollingWorker(
                 logger.LogWarning("Edição descartada no update {UpdateId}: não há mensagem acessível para editar", update.Id);
         }
 
-        if (update.Message is { } origin)
+        var sends = new[] { reply.Envio, reply.SegundoEnvio }.OfType<EnvioDeTexto>().ToList();
+        if (sends.Count > 0)
         {
-            foreach (var send in new[] { reply.Envio, reply.SegundoEnvio })
+            // A mensagem que chegou, ou, no toque num botão, aquela em que o botão estava.
+            var origin = update.Message ?? update.CallbackQuery?.Message;
+            if (origin is null)
             {
-                if (send is not null)
+                logger.LogWarning("Envio descartado no update {UpdateId}: não há mensagem a que responder", update.Id);
+            }
+            else
+            {
+                foreach (var send in sends)
                     await bot.SendMessage(origin.Chat.Id, send.Texto, replyParameters: origin.Id, replyMarkup: send.Teclado, cancellationToken: ct);
             }
         }
