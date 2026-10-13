@@ -77,6 +77,10 @@ public static partial class VozMensagens
         return lines;
     }
 
+    /// <summary>A linha da prévia de uma anotação de compras: a lista e os Itens, sem os repetidos (como a lista os trataria).</summary>
+    public static IReadOnlyList<string> AcaoDeCompras(TipoDeLista tipo, IReadOnlyList<string> itens) =>
+        [$"→ 🛒 Lista {tipo.ComArtigo()}: {string.Join(", ", ChecklistDeCompras.Classify([], itens, out _).Adicionados)}"];
+
     /// <summary>A fala e a correção dela numa só, com <see cref="ContratoDaFala.SeparadorDeCorrecao"/>: a IA recebe a cadeia toda e o que vale é a última.</summary>
     public static string Encadear(string falaAnterior, string correcao) =>
         Cut(falaAnterior + ContratoDaFala.SeparadorDeCorrecao + OneLine(correcao), MaxQuoteLength, fromEnd: true);

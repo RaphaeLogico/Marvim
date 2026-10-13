@@ -74,18 +74,26 @@ public sealed partial class TelegramUpdateHandler
     }
 
     /// <summary>
-    /// O que de fato será proposto. Falhou a interpretação, ou ainda não há destino para a ação, a fala vira uma Nota com o que foi dito.
+    /// O que de fato será proposto: a Nota com o texto, ou as compras com ao menos um Item. Falhou a interpretação, ou a ação não tem
+    /// o que precisa (compras sem Itens, uma Nota sem texto), ou ainda não há destino para ela, a fala vira uma Nota com o que foi dito.
     /// </summary>
     private static Intencao EffectiveIntent(Intencao? intencao, string fala)
     {
-        var plain = VozMensagens.SemSeparadores(fala);
-        return intencao is { Acao: AcaoDaFala.Nota, Texto: { } texto }
-            ? intencao with { Texto = texto }
-            : new Intencao(AcaoDaFala.Nota, [], TipoDeLista.Semana, plain);
+        if (intencao is { Acao: AcaoDaFala.Nota, Texto: not null })
+            return intencao;
+
+        // Os Itens passam de novo pela limpeza do /compras: a porta promete uma Intenção válida, mas uma lista em branco não pode virar uma prévia vazia.
+        if (intencao is { Acao: AcaoDaFala.Compras } && ChecklistDeCompras.Split(string.Join('\n', intencao.Itens)) is { Count: > 0 } itens)
+            return intencao with { Itens = itens };
+
+        return new Intencao(AcaoDaFala.Nota, [], TipoDeLista.Semana, VozMensagens.SemSeparadores(fala));
     }
 
     private IReadOnlyList<string> DescribeAction(Intencao intencao)
     {
+        if (intencao.Acao == AcaoDaFala.Compras)
+            return VozMensagens.AcaoDeCompras(intencao.Lista, intencao.Itens);
+
         var texto = intencao.Texto ?? "";
         return VozMensagens.AcaoDeNota(texto, NotaComposer.CategoriasDe(texto, _apelidos.Read).HubNames);
     }
@@ -102,7 +110,23 @@ public sealed partial class TelegramUpdateHandler
             return new Resposta(Edicao: new EdicaoDeMensagem(ReciboMensagens.DiscardedText), Callback: new RespostaDeCallback());
         }
 
-        return await SaveSpeechNoteAsync(botao.MessageId, confirmacao, ct);
+        return confirmacao.Intencao.Acao == AcaoDaFala.Compras
+            ? await AddSpokenShoppingAsync(botao.MessageId, confirmacao.Intencao, ct)
+            : await SaveSpeechNoteAsync(botao.MessageId, confirmacao, ct);
+    }
+
+    /// <summary>
+    /// Anota os Itens falados na lista do tipo, pelo mesmo caminho do <c>/compras</c> (cria a lista se não houver, não repete o que já
+    /// está pendente, refaz o Painel) e edita a prévia com a mesma resposta. Se a gravação falhar, a Confirmação continua.
+    /// </summary>
+    private async Task<Resposta> AddSpokenShoppingAsync(int messageId, Intencao intencao, CancellationToken ct)
+    {
+        var result = await _compras.AddAsync(intencao.Lista, intencao.Itens, NowInLisbon, ct);
+        if (result is null)
+            return Toast(ComprasMensagens.SaveFailedReply);
+
+        _confirmacoes.Remover(messageId);
+        return new Resposta(Edicao: new EdicaoDeMensagem(ComprasMensagens.Adicao(intencao.Lista, result)), Callback: new RespostaDeCallback());
     }
 
     /// <summary>

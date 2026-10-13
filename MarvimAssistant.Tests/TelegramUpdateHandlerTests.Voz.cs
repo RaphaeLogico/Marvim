@@ -335,12 +335,10 @@ public sealed partial class TelegramUpdateHandlerTests
         Assert.Single(_interpretacao.Calls);
     }
 
-    [Theory]
-    [InlineData(AcaoDaFala.Compras)]
-    [InlineData(AcaoDaFala.Lembrete)]
-    public async Task Compras_e_lembrete_ainda_sem_destino_viram_Nota_com_o_que_foi_dito(AcaoDaFala acao)
+    [Fact]
+    public async Task Lembrete_ainda_sem_destino_vira_Nota_com_o_que_foi_dito()
     {
-        ElaDiz("compra leite e pão", new Intencao(acao, ["leite", "pão"], TipoDeLista.Semana, "ligar pro banco", "2026-10-09T10:00"));
+        ElaDiz("compra leite e pão", new Intencao(AcaoDaFala.Lembrete, [], TipoDeLista.Semana, "ligar pro banco", "2026-10-09T10:00"));
 
         var reply = await EnviarVoz();
 
