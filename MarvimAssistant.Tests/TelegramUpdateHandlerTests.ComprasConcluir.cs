@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 namespace MarvimAssistant.Tests;
 
 public sealed partial class TelegramUpdateHandlerTests
@@ -10,6 +12,10 @@ public sealed partial class TelegramUpdateHandlerTests
 
     private const string CabecalhoDoMesConcluido =
         "---\ntipo: mes\nstatus: concluida\ncriada_em: 2026-10-08T14:32:05+01:00\nconcluida_em: 2026-10-12T10:00:00+01:00\n---\n\n";
+
+    // O nome da lista da Semana de hoje depois de concluída: o check no fim do título.
+    private const string SemanaConcluida = "Compras da Semana 2026-10-08 ✅.md";
+    private const string MesConcluido = "Compras do Mês 2026-10-08 ✅.md";
 
     private const string PainelSemListasAtivas =
         "## Ativas\n\n- Semana: nenhuma ativa\n- Mês: nenhuma ativa\n\n## Histórico\n\n";
@@ -31,7 +37,7 @@ public sealed partial class TelegramUpdateHandlerTests
         var reply = await Feito();
 
         Assert.Equal(Resposta.Texto("✅ Lista da Semana concluída (2 comprados)"), reply);
-        Assert.Equal(CabecalhoDaSemanaConcluida + "- [x] arroz\n- [X] sal\n", ComprasContent(SemanaDeHoje));
+        Assert.Equal(CabecalhoDaSemanaConcluida + "- [x] arroz\n- [X] sal\n", ComprasContent(SemanaConcluida));
     }
 
     [Fact]
@@ -46,7 +52,7 @@ public sealed partial class TelegramUpdateHandlerTests
             "✅ Lista da Semana concluída. Ficaram 3 pendentes: azeite, sal, café. Passo para a próxima lista da Semana?",
             reply.Envio!.Texto);
         Assert.Equal([$"Passar → cmp:p:{ListaDaSemana}", $"Deixar → cmp:d:{ListaDaSemana}"], ButtonsOf(reply.Envio.Teclado));
-        Assert.Equal(CabecalhoDaSemanaConcluida + "- [x] arroz\n- [ ] azeite\n- [ ] sal\n- [ ] café\n", ComprasContent(SemanaDeHoje));
+        Assert.Equal(CabecalhoDaSemanaConcluida + "- [x] arroz\n- [ ] azeite\n- [ ] sal\n- [ ] café\n", ComprasContent(SemanaConcluida));
     }
 
     [Theory]
@@ -63,7 +69,7 @@ public sealed partial class TelegramUpdateHandlerTests
         var reply = await Feito(text);
 
         Assert.Equal(Resposta.Texto("✅ Lista da Semana concluída (1 comprados)"), reply);
-        Assert.StartsWith(CabecalhoDaSemanaConcluida, ComprasContent(SemanaDeHoje));
+        Assert.StartsWith(CabecalhoDaSemanaConcluida, ComprasContent(SemanaConcluida));
     }
 
     [Theory]
@@ -80,7 +86,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         Assert.Equal("✅ Lista do Mês concluída. Ficaram 1 pendentes: detergente. Passo para a próxima lista do Mês?", reply.Envio!.Texto);
         Assert.Equal([$"Passar → cmp:p:{ListaDoMes}", $"Deixar → cmp:d:{ListaDoMes}"], ButtonsOf(reply.Envio.Teclado));
-        Assert.Equal(CabecalhoDoMesConcluido + "- [x] sabão\n- [ ] detergente\n", ComprasContent(MesDeHoje));
+        Assert.Equal(CabecalhoDoMesConcluido + "- [x] sabão\n- [ ] detergente\n", ComprasContent(MesConcluido));
         Assert.Equal(CabecalhoDaSemana + "- [ ] arroz\n", ComprasContent(SemanaDeHoje));
     }
 
@@ -119,13 +125,13 @@ public sealed partial class TelegramUpdateHandlerTests
         WriteCompras(SemanaDeHoje, CabecalhoDaSemana + "- [x] arroz\n");
         SetClock(DiaDaConclusao);
         await Feito();
-        var depois = ComprasContent(SemanaDeHoje);
+        var depois = ComprasContent(SemanaConcluida);
         SetClock("2026-10-13T09:00:00Z");
 
         var reply = await Feito();
 
         Assert.Equal(Resposta.Texto("Não há lista da Semana ativa"), reply);
-        Assert.Equal(depois, ComprasContent(SemanaDeHoje));
+        Assert.Equal(depois, ComprasContent(SemanaConcluida));
     }
 
     [Fact]
@@ -140,11 +146,11 @@ public sealed partial class TelegramUpdateHandlerTests
 
         Assert.Equal(
             "---\r\ntipo: semana\r\nstatus: concluida\r\ncriada_em: 2026-10-08T14:32:05+01:00\r\nconcluida_em: 2026-10-12T10:00:00+01:00\r\nfavorita: sim\r\n---\r\n\r\nLembrar do cupom\r\n- [x] arroz\r\n- \r\n",
-            ComprasContent(SemanaDeHoje));
+            ComprasContent(SemanaConcluida));
     }
 
     [Fact]
-    public async Task Depois_de_concluir_a_proxima_adicao_abre_uma_lista_nova_com_o_sufixo_do_dia()
+    public async Task Depois_de_concluir_a_proxima_adicao_abre_uma_lista_nova_com_o_nome_do_dia_livre()
     {
         await Compras("arroz");
         await Feito("/feito");
@@ -152,9 +158,10 @@ public sealed partial class TelegramUpdateHandlerTests
         var reply = await Compras("sal", messageId: 2001);
 
         Assert.Equal(Resposta.Texto("🛒 Nova lista da Semana: sal"), reply);
-        Assert.Equal(CabecalhoDaSemana + "- [ ] sal\n", ComprasContent("Compras da Semana 2026-10-08 (2).md"));
-        Assert.StartsWith("---\ntipo: semana\nstatus: concluida\n", ComprasContent(SemanaDeHoje));
-        Assert.Contains("- Semana: [[Compras/Compras da Semana 2026-10-08 (2)|Compras da Semana 2026-10-08 (2)]]", Painel());
+        Assert.Equal([SemanaConcluida, SemanaDeHoje, "Painel de Compras.md"], ComprasFiles());
+        Assert.Equal(CabecalhoDaSemana + "- [ ] sal\n", ComprasContent(SemanaDeHoje));
+        Assert.StartsWith("---\ntipo: semana\nstatus: concluida\n", ComprasContent(SemanaConcluida));
+        Assert.Contains("- Semana: [[Compras/Compras da Semana 2026-10-08|Compras da Semana 2026-10-08]]", Painel());
     }
 
     [Fact]
@@ -232,7 +239,7 @@ public sealed partial class TelegramUpdateHandlerTests
         await Feito();
 
         Assert.Equal(
-            PainelSemListasAtivas + "- [[Compras/Compras da Semana 2026-10-08|Compras da Semana 2026-10-08]] (concluída em 12/10/2026)\n",
+            PainelSemListasAtivas + "- [[Compras/Compras da Semana 2026-10-08 ✅|Compras da Semana 2026-10-08 ✅]] (concluída em 12/10/2026)\n",
             Painel());
     }
 
@@ -350,7 +357,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         Assert.Equal(
             "---\ntipo: semana\nstatus: concluida\ncriada_em: 2026-10-05T10:00:00+01:00\nconcluida_em: 2026-10-12T10:00:00+01:00\n---\n\n- [x] novo\n",
-            ComprasContent("Nova.md"));
+            ComprasContent("Nova ✅.md"));
         Assert.Equal("---\ntipo: semana\nstatus: ativa\ncriada_em: 2026-10-01T10:00:00+01:00\n---\n\n- [x] velho\n", ComprasContent("Velha.md"));
     }
 
@@ -364,7 +371,7 @@ public sealed partial class TelegramUpdateHandlerTests
         var reply = await Feito();
 
         Assert.Equal(Resposta.Texto("✅ Lista da Semana concluída (1 comprados)"), reply);
-        Assert.StartsWith(CabecalhoDaSemanaConcluida, ComprasContent(SemanaDeHoje));
+        Assert.StartsWith(CabecalhoDaSemanaConcluida, ComprasContent(SemanaConcluida));
     }
 
     [Fact]
@@ -431,6 +438,131 @@ public sealed partial class TelegramUpdateHandlerTests
 
         Assert.Equal(Resposta.Nenhuma with { Callback = new RespostaDeCallback() }, reply);
         Assert.Equal([SemanaDeHoje], ComprasFiles());
+    }
+
+    // ----- O título da lista concluída -----
+
+    [Fact]
+    public async Task Concluir_a_lista_poe_o_check_no_fim_do_nome_do_arquivo_e_o_Painel_aponta_para_ele()
+    {
+        WriteCompras(SemanaDeHoje, CabecalhoDaSemana + "- [x] arroz\n");
+        SetClock(DiaDaConclusao);
+
+        await Feito();
+
+        Assert.Equal([SemanaConcluida, "Painel de Compras.md"], ComprasFiles());
+        Assert.Equal(CabecalhoDaSemanaConcluida + "- [x] arroz\n", ComprasContent(SemanaConcluida));
+        Assert.Equal(
+            PainelSemListasAtivas + "- [[Compras/Compras da Semana 2026-10-08 ✅|Compras da Semana 2026-10-08 ✅]] (concluída em 12/10/2026)\n",
+            Painel());
+    }
+
+    [Fact]
+    public async Task Concluir_a_lista_do_Mes_poe_o_check_no_nome_dela()
+    {
+        WriteCompras(SemanaDeHoje, CabecalhoDaSemana + "- [ ] arroz\n");
+        WriteCompras(MesDeHoje, CabecalhoDoMes + "- [x] sabão\n");
+        SetClock(DiaDaConclusao);
+
+        await Feito("/compras /mes /feito");
+
+        Assert.Equal(["Compras da Semana 2026-10-08.md", MesConcluido, "Painel de Compras.md"], ComprasFiles());
+        Assert.Equal(CabecalhoDoMesConcluido + "- [x] sabão\n", ComprasContent(MesConcluido));
+    }
+
+    [Fact]
+    public async Task Concluir_com_o_nome_com_check_ja_ocupado_nao_sobrescreve_e_numera_depois_do_check()
+    {
+        WriteCompras(SemanaConcluida, CabecalhoDaSemanaConcluida + "- [x] velho\n");
+        WriteCompras(SemanaDeHoje, CabecalhoDaSemana.Replace("14:32:05", "15:00:00") + "- [x] novo\n");
+        SetClock(DiaDaConclusao);
+
+        await Feito();
+
+        Assert.Equal(["Compras da Semana 2026-10-08 ✅ (2).md", SemanaConcluida, "Painel de Compras.md"], ComprasFiles());
+        Assert.Equal(CabecalhoDaSemanaConcluida + "- [x] velho\n", ComprasContent(SemanaConcluida));
+        Assert.Contains("- [x] novo\n", ComprasContent("Compras da Semana 2026-10-08 ✅ (2).md"));
+    }
+
+    [Fact]
+    public async Task Passar_acha_a_lista_concluida_pelo_nome_novo()
+    {
+        WriteCompras(SemanaDeHoje, CabecalhoDaSemana + "- [x] arroz\n- [ ] azeite\n");
+        SetClock(DiaDaConclusao);
+        await Feito();
+
+        var reply = await Tocar($"cmp:p:{ListaDaSemana}");
+
+        Assert.Equal("✅ Lista da Semana concluída. 1 pendentes passaram para a lista da Semana", reply.Edicao!.Texto);
+        Assert.Contains("- [ ] azeite\n", ComprasContent("Compras da Semana 2026-10-12.md"));
+        Assert.Contains("- [ ] azeite\n", ComprasContent(SemanaConcluida));
+    }
+
+    [Fact]
+    public async Task Arquivo_que_ja_termina_em_check_nao_ganha_outro()
+    {
+        WriteCompras("Compras da Semana 2026-10-08 ✅.md", CabecalhoDaSemana + "- [x] arroz\n");
+        SetClock(DiaDaConclusao);
+
+        await Feito();
+
+        Assert.Equal([SemanaConcluida, "Painel de Compras.md"], ComprasFiles());
+        Assert.Equal(CabecalhoDaSemanaConcluida + "- [x] arroz\n", ComprasContent(SemanaConcluida));
+    }
+
+    [Fact]
+    public async Task Arquivo_ativo_com_check_e_numero_no_nome_nao_ganha_outro_check()
+    {
+        WriteCompras("Compras da Semana 2026-10-08 ✅ (2).md", CabecalhoDaSemana + "- [x] arroz\n");
+        SetClock(DiaDaConclusao);
+
+        await Feito();
+
+        Assert.Equal(["Compras da Semana 2026-10-08 ✅ (2).md", "Painel de Compras.md"], ComprasFiles());
+    }
+
+    [Fact]
+    public async Task Concluir_com_duas_listas_concluidas_do_dia_numera_a_terceira()
+    {
+        WriteCompras(SemanaConcluida, CabecalhoDaSemanaConcluida + "- [x] a\n");
+        WriteCompras("Compras da Semana 2026-10-08 ✅ (2).md", CabecalhoDaSemanaConcluida.Replace("14:32:05", "15:00:00") + "- [x] b\n");
+        WriteCompras(SemanaDeHoje, CabecalhoDaSemana.Replace("14:32:05", "16:00:00") + "- [x] c\n");
+        SetClock(DiaDaConclusao);
+
+        await Feito();
+
+        Assert.Equal(
+            ["Compras da Semana 2026-10-08 ✅ (2).md", "Compras da Semana 2026-10-08 ✅ (3).md", SemanaConcluida, "Painel de Compras.md"],
+            ComprasFiles());
+        Assert.Contains("- [x] c\n", ComprasContent("Compras da Semana 2026-10-08 ✅ (3).md"));
+    }
+
+    [Fact]
+    public async Task Deixar_acha_a_lista_concluida_pelo_nome_novo()
+    {
+        WriteCompras(SemanaDeHoje, CabecalhoDaSemana + "- [ ] azeite\n");
+        SetClock(DiaDaConclusao);
+        await Feito();
+
+        var reply = await Tocar($"cmp:d:{ListaDaSemana}");
+
+        Assert.Equal("✅ Lista da Semana concluída. Os pendentes ficaram na lista concluída", reply.Edicao!.Texto);
+        Assert.Equal([SemanaConcluida, "Painel de Compras.md"], ComprasFiles());
+    }
+
+    [Fact]
+    public async Task Se_o_arquivo_nao_puder_ser_renomeado_a_lista_fica_concluida_com_o_nome_antigo_e_o_aviso_vai_para_o_log()
+    {
+        WriteCompras(SemanaDeHoje, CabecalhoDaSemana + "- [x] arroz\n");
+        Directory.CreateDirectory(Path.Combine(ComprasFolder, SemanaConcluida)); // uma pasta ocupa o nome novo
+        SetClock(DiaDaConclusao);
+        var log = new LogCapturado();
+
+        var reply = await HandlerComLog(log).HandleAsync(TextUpdate("/feito"), CancellationToken.None);
+
+        Assert.Equal(Resposta.Texto("✅ Lista da Semana concluída (1 comprados)"), reply);
+        Assert.Equal(CabecalhoDaSemanaConcluida + "- [x] arroz\n", ComprasContent(SemanaDeHoje));
+        Assert.Contains(log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains(SemanaDeHoje) && e.Message.Contains("renomeada"));
     }
 
     [Fact]

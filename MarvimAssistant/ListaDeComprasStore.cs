@@ -58,6 +58,9 @@ public sealed class ListaDeComprasStore(string vaultPath, ILogger logger, TimeSp
     private const string CriadaEmKey = "criada_em";
     private const string ConcluidaEmKey = "concluida_em";
 
+    /// <summary>O que o nome do arquivo ganha no fim quando a lista é concluída.</summary>
+    private const string ConcluidaSuffix = " ✅";
+
     /// <summary>
     /// Acrescenta os Itens à lista ativa do tipo, criando a lista se não houver uma. Um Item que já está pendente não entra de novo
     /// e um que estava marcado volta a ficar pendente. Tenta até <see cref="Retentativa.MaxAttempts"/> vezes e devolve null se todas
@@ -135,7 +138,43 @@ public sealed class ListaDeComprasStore(string vaultPath, ILogger logger, TimeSp
             [ConcluidaEmKey] = FusoLisboa.Iso(now),
         });
         await VaultFiles.ReplaceAtomicallyAsync(ativa.Path, updated, ct);
-        return new ConclusaoDaLista(ativa, items.Count(i => i.Marcado), ChecklistDeCompras.PendingTexts(items));
+        return new ConclusaoDaLista(MarkTitleAsConcluded(ativa), items.Count(i => i.Marcado), ChecklistDeCompras.PendingTexts(items));
+    }
+
+    /// <summary>
+    /// Põe <see cref="ConcluidaSuffix"/> no fim do nome do arquivo da lista concluída, que é o título dela no Obsidian. Se o nome com o
+    /// sufixo já existe, tenta " (2)", " (3)"… depois dele, sem sobrescrever nada. De melhor esforço: a lista já está concluída pelo
+    /// frontmatter, então, se o arquivo não pôde ser renomeado (o Obsidian o segura, por exemplo), ela fica com o nome antigo e a falha só vai para o log.
+    /// </summary>
+    private ListaDeCompras MarkTitleAsConcluded(ListaDeCompras lista)
+    {
+        var stem = Path.GetFileNameWithoutExtension(lista.Path);
+        if (stem.Contains(ConcluidaSuffix, StringComparison.Ordinal))
+            return lista;
+
+        var folder = Path.GetDirectoryName(lista.Path)!;
+        try
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                var name = attempt == 1 ? $"{stem}{ConcluidaSuffix}" : $"{stem}{ConcluidaSuffix} ({attempt})";
+                var target = Path.Combine(folder, name + ".md");
+                try
+                {
+                    File.Move(lista.Path, target);
+                    return lista with { Path = target };
+                }
+                catch (IOException) when (File.Exists(target))
+                {
+                    // O nome já está em uso: tenta o próximo.
+                }
+            }
+        }
+        catch (Exception ex) when (VaultFiles.IsFileSystemError(ex))
+        {
+            logger.LogWarning(ex, "A lista {File} foi concluída, mas não pôde ser renomeada", lista.Path);
+            return lista;
+        }
     }
 
     /// <summary>
