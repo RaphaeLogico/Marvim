@@ -1,6 +1,6 @@
 # 0002: LLM e transcrição por Microsoft.Extensions.AI atrás de portas do domínio
 
-Status: proposto (2026-10-13)
+Status: aceito (2026-10-14)
 
 ## Contexto
 

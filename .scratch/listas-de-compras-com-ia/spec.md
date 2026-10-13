@@ -158,3 +158,17 @@ Reconciliação sem `/recibo` (classificar toda foto), mais de um Recibo por men
 - Vocabulário conforme `GLOSSARY.md`: **Recibo**, **Conciliação**, **Confirmação**, **Anexo** (agora também na Lista de Compras), **Lista de Compras**, **Item**, **Nota**.
 - ADRs: `docs/adr/0002-llm-por-microsoft-extensions-ai.md` e `docs/adr/0003-confirmacoes-em-memoria.md`.
 - O pedido original falava em `assets/`. Ficou `Anexos/`, onde o Vault já guarda as imagens.
+
+## Como ficou a implementação
+
+Os tickets 01 a 08 estão concluídos (ver o comentário de cada um para o detalhe e os testes). O que difere do desenho acima:
+
+- **A foto do Recibo só vai para `Anexos/` depois de lida com sucesso** (a spec dizia "antes da leitura"). Ela é baixada para a memória; qualquer falha (sem chave, ilegível, IA fora do ar, lista inexistente) não deixa nada no Vault.
+- **A Conciliação acha os Itens pelo texto normalizado**, não pelo hash de 8 caracteres (o mesmo critério, sem colisão). O Confirmar só grava se a lista ativa tem o mesmo `criada_em` da lista que o Recibo viu; senão, toast "Essa lista já foi concluída".
+- **A prévia do Recibo** ganhou "Descontos: …" e "(total calculado)" quando se aplicam, e corta listas longas em "e mais N".
+- **A correção de uma voz não depende do `reply_markup` da mensagem respondida**: a primeira linha da prévia (`🎙️ "<transcrição>"`) carrega a fala, então ela funciona sem estado, até depois de um reinício. As correções se encadeiam com ` ➜ ` e a IA recebe a conversa toda. Para editar a prévia antiga, a `Resposta` ganhou `EdicaoDeOutra`.
+- **`IInterpretacaoDeFala` tem o seu adapter no ticket 07**, junto com o contrato dele (`ContratoDaFala`); a fundação (ticket 01) trouxe só as portas e os adapters do Recibo e da transcrição.
+- **O áudio vai por um arquivo temporário `.ogg`** para a transcrição: sem isso o adaptador da OpenAI rotula qualquer stream como `audio.mp3` (há um teste de caracterização).
+- **Os modelos padrão** em `appsettings.json` são `gpt-4o`, `gpt-4o-mini` e `whisper-1`; trocáveis por `LLM_MODELO_*` no `.env`.
+- **Validação com a API de verdade** ainda não foi feita: os adapters foram testados contra clientes e um servidor HTTP falsos. `AdaptersComIARealTests` (`MARVIM_TESTES_COM_IA=1`) existe para isso.
+

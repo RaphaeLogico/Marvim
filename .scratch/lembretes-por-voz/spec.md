@@ -65,3 +65,14 @@ Lembretes recorrentes, vários Lembretes num áudio, horários padrão configur�
 
 - Vocabulário: **Lembrete**, **Confirmação** (ver `GLOSSARY.md`).
 - Os horários 9h, 15h e 20h foram escolhidos pelo usuário na sessão de 2026-10-13.
+
+## Como ficou a implementação
+
+Os tickets 01 e 02 estão concluídos; o 03 (Mini App só no PC) segue `needs-info`. O que difere do desenho acima:
+
+- **O horário é resolvido uma vez, na prévia**, e fica na Confirmação: o que o usuário viu é o que vale no Confirmar. Se ele passou entre a prévia e o toque, a prévia vira a de "sem horário" (toast "Esse horário já passou"); nunca vira "amanhã" em silêncio.
+- **A prévia usa o formato do `LembreteMensagens.Quando`** ("sex 09/10 às 09:00"), o mesmo da confirmação de agendamento.
+- **A prévia sem horário traz a dica "…dizendo o dia e a hora."**, e a leitura da prévia de volta (correção por resposta) reconhece as duas dicas pelo começo comum.
+- **Descartar cancela, de melhor esforço, um Lembrete aguardando horário** que uma tentativa de Confirmar que falhou possa ter deixado no Vault.
+- **`HorarioFalado`** devolve um `HorarioResolvido` (instante ou motivo) e nunca lança; está coberto sem IA, com as bordas das mudanças de hora.
+

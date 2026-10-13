@@ -1,6 +1,6 @@
 # 0003: Confirmações em memória
 
-Status: proposto (2026-10-13)
+Status: aceito (2026-10-14)
 
 ## Contexto
 
