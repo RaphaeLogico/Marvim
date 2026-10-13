@@ -125,7 +125,7 @@ public static partial class ComprasMensagens
         var rows = shown.Select(i => new[]
         {
             InlineKeyboardButton.WithCallbackData(
-                $"{(i.Item.Marcado ? "✅" : "⬜")} {Truncated(i.Item.Texto)}",
+                $"{(i.Item.Marcado ? "✅" : "⬜")} {Truncated(i.Item.Texto)}{(i.Item.ValorCentimos is { } valor ? Dinheiro.Sufixo(valor) : "")}",
                 CallbackData(new BotaoDeItem(tipo, lista.Lista.CriadaEm.ToUnixTimeSeconds(), i.Index, ChecklistDeCompras.HashOf(i.Item.Texto)))),
         }).ToList();
         rows.Add([AddButton(tipo)]);

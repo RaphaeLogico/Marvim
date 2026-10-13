@@ -5,8 +5,11 @@ using System.Text.RegularExpressions;
 
 namespace MarvimAssistant;
 
-/// <summary>Um Item como está no arquivo da lista: a linha em que fica, se já foi marcado como comprado e o texto.</summary>
-public sealed record ItemNoArquivo(int Linha, bool Marcado, string Texto);
+/// <summary>
+/// Um Item como está no arquivo da lista: a linha em que fica, se já foi marcado como comprado, o texto e, se um Recibo o conciliou,
+/// o valor pago em cêntimos. O <paramref name="Texto"/> nunca inclui o sufixo de valor: é ele que identifica o Item.
+/// </summary>
+public sealed record ItemNoArquivo(int Linha, bool Marcado, string Texto, long? ValorCentimos = null);
 
 /// <summary>
 /// Os Itens de uma Lista de Compras: como o texto que o usuário manda vira Itens, como são comparados com os que já estão na
@@ -75,37 +78,69 @@ public static partial class ChecklistDeCompras
         {
             var match = ItemLine().Match(lines[i]);
             if (match.Success)
-                items.Add(new ItemNoArquivo(i, match.Groups[1].Value != " ", match.Groups[2].Value));
+            {
+                var (texto, valor) = Dinheiro.SepararSufixo(match.Groups[2].Value);
+                items.Add(new ItemNoArquivo(i, match.Groups[1].Value != " ", texto, valor));
+            }
         }
 
         return items;
     }
 
+    /// <summary>O título do bloco de Recibos no fim da lista: os Itens novos entram antes dele.</summary>
+    public const string RecibosHeading = "## Recibos";
+
     /// <summary>
-    /// O texto da lista com os Itens novos no fim, cada um pendente, e as linhas de <paramref name="reativar"/> (Itens que estavam
-    /// marcados) de volta a pendente. O resto do arquivo e o padrão de quebra de linha (CRLF ou LF) ficam como estavam.
+    /// O texto da lista com os Itens novos no fim (ou logo antes do bloco <see cref="RecibosHeading"/>, se a lista tem um), cada um
+    /// pendente, e as linhas de <paramref name="reativar"/> (Itens que estavam marcados) de volta a pendente, sem o valor que um
+    /// Recibo tinha posto: é uma compra nova. O resto do arquivo e o padrão de quebra de linha (CRLF ou LF) ficam como estavam.
     /// </summary>
     public static string Apply(string text, IReadOnlyCollection<int> reativar, IReadOnlyList<string> novos)
     {
         var lines = VaultFiles.SplitLines(text, out var crlf);
         foreach (var line in reativar)
-            lines[line] = Box().Replace(lines[line], "$1 $3");
+        {
+            var reactivated = Box().Replace(lines[line], "$1 $3");
+            var (withoutValue, valor) = Dinheiro.SepararSufixo(reactivated.TrimEnd());
+            lines[line] = valor is null ? reactivated : withoutValue;
+        }
 
         if (novos.Count > 0)
         {
             var firstBody = FirstLineAfterFrontmatter(lines);
-            while (lines.Count > firstBody && lines[^1].Trim().Length == 0)
-                lines.RemoveAt(lines.Count - 1);
-
-            // Sem nada depois do frontmatter (o usuário apagou os Itens), a linha em branco que separa os dois volta.
-            if (lines.Count == firstBody && firstBody > 0)
-                lines.Add("");
-
-            lines.AddRange(novos.Select(item => $"- [ ] {item}"));
-            lines.Add("");
+            var heading = lines.FindIndex(firstBody, line => line.TrimEnd() == RecibosHeading);
+            if (heading >= 0)
+                InsertBeforeRecibos(lines, firstBody, heading, novos);
+            else
+                AppendAtEnd(lines, firstBody, novos);
         }
 
         return string.Join(crlf ? "\r\n" : "\n", lines);
+    }
+
+    private static void AppendAtEnd(List<string> lines, int firstBody, IReadOnlyList<string> novos)
+    {
+        while (lines.Count > firstBody && lines[^1].Trim().Length == 0)
+            lines.RemoveAt(lines.Count - 1);
+
+        // Sem nada depois do frontmatter (o usuário apagou os Itens), a linha em branco que separa os dois volta.
+        if (lines.Count == firstBody && firstBody > 0)
+            lines.Add("");
+
+        lines.AddRange(novos.Select(item => $"- [ ] {item}"));
+        lines.Add("");
+    }
+
+    /// <summary>Põe os Itens novos logo depois do último Item, antes das linhas em branco que separam o bloco de Recibos.</summary>
+    private static void InsertBeforeRecibos(List<string> lines, int firstBody, int heading, IReadOnlyList<string> novos)
+    {
+        var at = heading;
+        while (at > firstBody && lines[at - 1].Trim().Length == 0)
+            at--;
+
+        // Sem linha em branco entre o último Item e o título, uma volta para separá-los.
+        var separator = at == heading ? [""] : Array.Empty<string>();
+        lines.InsertRange(at, novos.Select(item => $"- [ ] {item}").Concat(separator));
     }
 
     /// <summary>
