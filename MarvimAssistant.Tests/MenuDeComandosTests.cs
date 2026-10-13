@@ -3,7 +3,7 @@ namespace MarvimAssistant.Tests;
 public sealed class MenuDeComandosTests
 {
     [Fact]
-    public void Menu_do_Telegram_tem_lembrete_compras_lista_e_feito_com_descricao()
+    public void Menu_do_Telegram_tem_lembrete_compras_lista_feito_e_recibo_com_descricao()
     {
         var menu = MenuDeComandosWorker.Commands.Select(c => $"/{c.Command} - {c.Description}").ToArray();
 
@@ -13,6 +13,7 @@ public sealed class MenuDeComandosTests
                 "/compras - Anotar na lista de compras",
                 "/lista - Ver as listas de compras",
                 "/feito - Concluir a lista de compras da semana",
+                "/recibo - Conciliar um recibo com a lista de compras",
             ],
             menu);
     }

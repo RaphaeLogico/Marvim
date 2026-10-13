@@ -33,7 +33,7 @@ public sealed partial class TelegramUpdateHandler(
     private const string ImageTooBigReply = "❌ Imagem grande demais (máximo 20 MB)";
     private const long MaxImageBytes = 20L * 1024 * 1024; // o limite de download dos bots do Telegram
     private const string WelcomeReply =
-        "Marvim pronto. Mande um texto para criar uma nota, use /lembrete <texto> para agendar um lembrete, /compras <itens> para anotar na lista de compras e /lista para ver as listas (e /feito quando terminar a compra)";
+        "Marvim pronto. Mande um texto para criar uma nota, use /lembrete <texto> para agendar um lembrete, /compras <itens> para anotar na lista de compras, /lista para ver as listas (e /feito quando terminar a compra) e a foto de um recibo com a legenda /recibo para conciliar a compra";
     private const string UnknownCommandReply = "Comando desconhecido";
     private const string SaveFailedReply = "❌ Erro ao salvar nota";
     private const string ReminderAskTimeReply = "⏰ Quando devo te lembrar?";

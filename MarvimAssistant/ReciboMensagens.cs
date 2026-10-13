@@ -28,6 +28,7 @@ public static partial class ReciboMensagens
     public const string NotConfiguredReply = "Leitura de recibos não configurada";
     public const string AlbumReply = "Manda um Recibo por vez";
     public const string UnsupportedFormatReply = "📷 Não consigo ler esse formato de imagem. Manda o recibo como foto, JPG ou PNG";
+    public const string ReadFailedReply = "❌ Não consegui ler o recibo agora, tenta de novo daqui a pouco";
     public const string DownloadFailedReply = "❌ Não consegui baixar a foto do recibo, tenta de novo";
     public const string SaveFailedReply = "❌ Erro ao salvar o recibo";
     public const string ExpiredToast = "Essa confirmação expirou";
