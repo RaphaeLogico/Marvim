@@ -7,7 +7,7 @@
 **Status:** needs-triage
 
 - [ ] Pacotes `Microsoft.Extensions.AI` e `Microsoft.Extensions.AI.OpenAI` (versões exatas e estáveis); o aviso de experimental do `ISpeechToTextClient` fica suprimido só no adapter
-- [ ] As portas e os tipos do domínio (`LeituraDoRecibo`, `LinhaDoRecibo`, `Intencao`) em português, sem JSON nem tipos do MEAI vazando
+- [ ] As portas e o tipo `Intencao` em português, sem JSON nem tipos do MEAI vazando (`LeituraDoRecibo`, `CompraCasada`, `CompraExtra` e `RespostaDaIAInvalidaException` já existem, do ticket 02)
 - [ ] Adapters com `IChatClient` (`GetResponseAsync<T>`, JSON Schema) e `ISpeechToTextClient`, num `HttpClient` dedicado com timeout de 60 s
 - [ ] `OPENAI_API_KEY`, `LLM_MODELO_VISAO`, `LLM_MODELO_TEXTO` e `LLM_MODELO_TRANSCRICAO` mapeados em `Program.cs`, com padrões dos modelos em `appsettings.json`
 - [ ] `StartupConfigurationCheck`: sem chave, o Marvim sobe; com chave e um modelo vazio, falha com mensagem clara
