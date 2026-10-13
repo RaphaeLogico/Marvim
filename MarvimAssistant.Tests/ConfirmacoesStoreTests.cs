@@ -9,7 +9,7 @@ public sealed class ConfirmacoesStoreTests
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 10, 8, 13, 32, 5, TimeSpan.Zero));
 
     private ConfirmacaoDeRecibo Recibo(string anexo = "Anexos/Recibo.jpg") =>
-        new(_clock.GetUtcNow(), TipoDeLista.Semana, anexo, ["arroz"], LeituraDoRecibo.Ilegivel("x"));
+        new(_clock.GetUtcNow(), TipoDeLista.Semana, 1791466325, anexo, ["arroz"], LeituraDoRecibo.Ilegivel("x"));
 
     [Fact]
     public void Guarda_e_devolve_pela_mensagem()

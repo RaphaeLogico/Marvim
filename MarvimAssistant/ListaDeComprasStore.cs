@@ -115,6 +115,44 @@ public sealed class ListaDeComprasStore(string vaultPath, ILogger logger, TimeSp
     }
 
     /// <summary>
+    /// Grava a Conciliação de um Recibo na lista ativa do tipo (ver <see cref="ChecklistDeCompras.Reconcile"/>), numa reescrita atômica.
+    /// Se não sobrou nenhum Item pendente, a lista é concluída na mesma gravação (como o <c>/feito</c>, com o check no nome). Só vale se
+    /// a lista ativa é a que o Recibo viu (o mesmo <c>criada_em</c>): senão nada é gravado e o resultado diz que a lista não está
+    /// disponível. Tenta até <see cref="Retentativa.MaxAttempts"/> vezes e devolve null se todas falharem; o Painel é refeito em seguida.
+    /// <see cref="OperationCanceledException"/> é a única exceção deixada passar (o bot está sendo desligado).
+    /// </summary>
+    /// <param name="listaCriadaEm">O <c>criada_em</c> da lista que o Recibo viu, em segundos Unix.</param>
+    public async Task<ResultadoDaConciliacao?> ReconcileAsync(
+        TipoDeLista tipo, long listaCriadaEm, IReadOnlyList<string> pendentes, LeituraDoRecibo leitura, string anexo, DateTimeOffset now, CancellationToken ct)
+    {
+        return await RunAsync(
+            () => ReconcileOnceAsync(tipo, listaCriadaEm, pendentes, leitura, anexo, now, ct), $"conciliar o Recibo na lista {tipo.ComArtigo()}", result => result.ListaDisponivel, ct);
+    }
+
+    private async Task<ResultadoDaConciliacao> ReconcileOnceAsync(
+        TipoDeLista tipo, long listaCriadaEm, IReadOnlyList<string> pendentes, LeituraDoRecibo leitura, string anexo, DateTimeOffset now, CancellationToken ct)
+    {
+        if (FindList(listas => ActiveOf(listas, tipo)) is not { } ativa || ativa.CriadaEm.ToUnixTimeSeconds() != listaCriadaEm)
+            return ResultadoDaConciliacao.ListaIndisponivel;
+
+        var (text, resultado) = ChecklistDeCompras.Reconcile(await File.ReadAllTextAsync(ativa.Path, ct), pendentes, leitura, anexo, now);
+        if (resultado.ListaConcluida)
+        {
+            text = VaultFiles.WithFrontmatterProperties(text, new Dictionary<string, string>
+            {
+                [StatusKey] = StatusDaLista.Concluida.ToText(),
+                [ConcluidaEmKey] = FusoLisboa.Iso(now),
+            });
+        }
+
+        await VaultFiles.ReplaceAtomicallyAsync(ativa.Path, text, ct);
+        if (resultado.ListaConcluida)
+            MarkTitleAsConcluded(ativa);
+
+        return resultado;
+    }
+
+    /// <summary>
     /// Dá a lista ativa do tipo por concluída: o <c>status</c> vira <c>concluida</c> e entra o <c>concluida_em</c>. Os Itens ficam
     /// como estão (os pendentes continuam <c>- [ ]</c>, como registro do que faltou). Tenta até <see cref="Retentativa.MaxAttempts"/>
     /// vezes e devolve null se todas falharem; sem lista ativa devolve uma conclusão sem lista.

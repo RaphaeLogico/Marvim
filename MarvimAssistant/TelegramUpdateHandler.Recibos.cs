@@ -104,7 +104,7 @@ public sealed partial class TelegramUpdateHandler
             return Resposta.Texto(ReciboMensagens.SaveFailedReply);
         }
 
-        _confirmacoes.Guardar(message.Id, new ConfirmacaoDeRecibo(timeProvider.GetUtcNow(), tipo, anexo, pendentes, leitura));
+        _confirmacoes.Guardar(message.Id, new ConfirmacaoDeRecibo(timeProvider.GetUtcNow(), tipo, lista.Lista.CriadaEm.ToUnixTimeSeconds(), anexo, pendentes, leitura));
         var visao = ReciboMensagens.Previa(tipo, pendentes, leitura, message.Id);
         return new Resposta(Envio: new EnvioDeTexto(visao.Texto, visao.Teclado));
     }
@@ -146,8 +146,29 @@ public sealed partial class TelegramUpdateHandler
         {
             AcaoDoRecibo.Descartar => DiscardReceipt(botao.MessageId, confirmacao),
             AcaoDoRecibo.TrocarLista => await SwitchReceiptListAsync(botao.MessageId, confirmacao, ct),
-            _ => new Resposta(Callback: new RespostaDeCallback()),
+            _ => await ConfirmReceiptAsync(botao.MessageId, confirmacao, ct),
         };
+    }
+
+    /// <summary>
+    /// Grava a Conciliação na lista (ver <see cref="ListaDeComprasStore.ReconcileAsync"/>) e fecha a prévia com o resumo. Se a lista do
+    /// Recibo já foi concluída, ou outra tomou o lugar dela, nada é gravado e a prévia continua (o usuário ainda pode descartá-la). Se a
+    /// gravação falhar, a Confirmação continua e o Confirmar pode ser tocado de novo.
+    /// </summary>
+    private async Task<Resposta> ConfirmReceiptAsync(int messageId, ConfirmacaoDeRecibo confirmacao, CancellationToken ct)
+    {
+        var resultado = await _compras.ReconcileAsync(
+            confirmacao.Tipo, confirmacao.ListaCriadaEm, confirmacao.Pendentes, confirmacao.Leitura, confirmacao.Anexo, NowInLisbon, ct);
+        if (resultado is null)
+            return Toast(ComprasMensagens.SaveFailedReply);
+
+        if (!resultado.ListaDisponivel)
+            return Toast(ComprasMensagens.ListConcludedToast);
+
+        _confirmacoes.Remover(messageId);
+        return new Resposta(
+            Edicao: new EdicaoDeMensagem(ReciboMensagens.Conciliado(confirmacao.Tipo, resultado, confirmacao.Leitura.TotalCentimos)),
+            Callback: new RespostaDeCallback());
     }
 
     /// <summary>Descarta a Conciliação: a Confirmação sai da memória e a foto, que só serviria a ela, é apagada.</summary>
@@ -196,7 +217,9 @@ public sealed partial class TelegramUpdateHandler
         if (leitura is null)
             return Toast(failure!);
 
-        _confirmacoes.Guardar(messageId, confirmacao with { Tipo = outro, Pendentes = pendentes, Leitura = leitura, CriadaEm = timeProvider.GetUtcNow() });
+        _confirmacoes.Guardar(
+            messageId,
+            confirmacao with { Tipo = outro, ListaCriadaEm = lista.Lista.CriadaEm.ToUnixTimeSeconds(), Pendentes = pendentes, Leitura = leitura, CriadaEm = timeProvider.GetUtcNow() });
         var visao = ReciboMensagens.Previa(outro, pendentes, leitura, messageId);
         return new Resposta(Edicao: new EdicaoDeMensagem(visao.Texto, visao.Teclado), Callback: new RespostaDeCallback());
     }

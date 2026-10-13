@@ -160,6 +160,23 @@ public sealed class ReciboMensagensTests
         Assert.All(visao.Teclado.InlineKeyboard.SelectMany(row => row), b => Assert.True(b.CallbackData!.Length <= 64));
     }
 
+    // ----- O resumo depois do Confirmar -----
+
+    [Theory]
+    [InlineData(3, 0, new string[0], false, "✅ Recibo conciliado: 3 comprados · 8,77 €")]
+    [InlineData(2, 1, new[] { "sal" }, false, "✅ Recibo conciliado: 2 comprados, 1 fora da lista, faltaram sal · 8,77 €")]
+    [InlineData(2, 0, new[] { "azeite", "sal" }, false, "✅ Recibo conciliado: 2 comprados, faltaram azeite e sal · 8,77 €")]
+    [InlineData(1, 0, new[] { "a", "b", "c" }, false, "✅ Recibo conciliado: 1 comprados, faltaram a, b e c · 8,77 €")]
+    [InlineData(1, 0, new[] { "a", "b", "c", "d", "e" }, false, "✅ Recibo conciliado: 1 comprados, faltaram a, b, c, d e e · 8,77 €")]
+    [InlineData(1, 0, new[] { "a", "b", "c", "d", "e", "f" }, false, "✅ Recibo conciliado: 1 comprados, faltaram 6 itens · 8,77 €")]
+    [InlineData(3, 2, new string[0], true, "✅ Recibo conciliado: 3 comprados, 2 fora da lista · 8,77 € · Lista do Mês concluída")]
+    public void Resumo_da_Conciliacao_em_portugues_corrido(int comprados, int extras, string[] faltaram, bool concluida, string esperado)
+    {
+        var resultado = new ResultadoDaConciliacao(true, comprados, extras, faltaram, concluida);
+
+        Assert.Equal(esperado, ReciboMensagens.Conciliado(TipoDeLista.Mes, resultado, 877));
+    }
+
     // ----- Os botões -----
 
     [Theory]

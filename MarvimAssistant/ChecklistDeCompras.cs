@@ -5,6 +5,17 @@ using System.Text.RegularExpressions;
 
 namespace MarvimAssistant;
 
+/// <summary>O que conciliar um Recibo fez na lista.</summary>
+/// <param name="ListaDisponivel">A lista do Recibo ainda está ativa e foi atualizada; falso quando ela foi concluída ou sumiu (nada foi gravado).</param>
+/// <param name="Comprados">Quantos Itens da lista o Recibo marcou como comprados.</param>
+/// <param name="Extras">Quantos Itens novos já marcados o Recibo trouxe (o que não estava na lista, mais o que sumiu dela).</param>
+/// <param name="Faltaram">Os Itens que continuam pendentes, como estão no arquivo.</param>
+/// <param name="ListaConcluida">Não sobrou nenhum pendente e a lista foi concluída.</param>
+public sealed record ResultadoDaConciliacao(bool ListaDisponivel, int Comprados, int Extras, IReadOnlyList<string> Faltaram, bool ListaConcluida)
+{
+    public static ResultadoDaConciliacao ListaIndisponivel { get; } = new(false, 0, 0, [], false);
+}
+
 /// <summary>
 /// Um Item como está no arquivo da lista: a linha em que fica, se já foi marcado como comprado, o texto e, se um Recibo o conciliou,
 /// o valor pago em cêntimos. O <paramref name="Texto"/> nunca inclui o sufixo de valor: é ele que identifica o Item.
@@ -106,19 +117,23 @@ public static partial class ChecklistDeCompras
         }
 
         if (novos.Count > 0)
-        {
-            var firstBody = FirstLineAfterFrontmatter(lines);
-            var heading = lines.FindIndex(firstBody, line => line.TrimEnd() == RecibosHeading);
-            if (heading >= 0)
-                InsertBeforeRecibos(lines, firstBody, heading, novos);
-            else
-                AppendAtEnd(lines, firstBody, novos);
-        }
+            InsertItemLines(lines, novos.Select(item => $"- [ ] {item}").ToList());
 
         return string.Join(crlf ? "\r\n" : "\n", lines);
     }
 
-    private static void AppendAtEnd(List<string> lines, int firstBody, IReadOnlyList<string> novos)
+    /// <summary>Põe linhas de Item no fim da lista, ou logo antes do bloco <see cref="RecibosHeading"/> se a lista tem um.</summary>
+    private static void InsertItemLines(List<string> lines, IReadOnlyList<string> itemLines)
+    {
+        var firstBody = FirstLineAfterFrontmatter(lines);
+        var heading = lines.FindIndex(firstBody, line => line.TrimEnd() == RecibosHeading);
+        if (heading >= 0)
+            InsertBeforeRecibos(lines, firstBody, heading, itemLines);
+        else
+            AppendAtEnd(lines, firstBody, itemLines);
+    }
+
+    private static void AppendAtEnd(List<string> lines, int firstBody, IReadOnlyList<string> itemLines)
     {
         while (lines.Count > firstBody && lines[^1].Trim().Length == 0)
             lines.RemoveAt(lines.Count - 1);
@@ -127,12 +142,12 @@ public static partial class ChecklistDeCompras
         if (lines.Count == firstBody && firstBody > 0)
             lines.Add("");
 
-        lines.AddRange(novos.Select(item => $"- [ ] {item}"));
+        lines.AddRange(itemLines);
         lines.Add("");
     }
 
     /// <summary>Põe os Itens novos logo depois do último Item, antes das linhas em branco que separam o bloco de Recibos.</summary>
-    private static void InsertBeforeRecibos(List<string> lines, int firstBody, int heading, IReadOnlyList<string> novos)
+    private static void InsertBeforeRecibos(List<string> lines, int firstBody, int heading, IReadOnlyList<string> itemLines)
     {
         var at = heading;
         while (at > firstBody && lines[at - 1].Trim().Length == 0)
@@ -140,7 +155,82 @@ public static partial class ChecklistDeCompras
 
         // Sem linha em branco entre o último Item e o título, uma volta para separá-los.
         var separator = at == heading ? [""] : Array.Empty<string>();
-        lines.InsertRange(at, novos.Select(item => $"- [ ] {item}").Concat(separator));
+        lines.InsertRange(at, itemLines.Concat(separator));
+    }
+
+    /// <summary>
+    /// Concilia um Recibo com o texto da lista, numa reescrita só: os Itens que o Recibo comprou ficam <c>- [x] arroz · 2,49 €</c>, o que
+    /// o Recibo trouxe e não estava na lista entra como Itens já marcados (antes do bloco <see cref="RecibosHeading"/>) e o Recibo
+    /// (a data, o total e a imagem) é acrescentado ao bloco, que é criado se não existir. Os Itens são achados pelo texto
+    /// (<see cref="Normalize"/>), não pela posição: a lista pode ter mudado desde a prévia. Um Item que o Recibo comprou mas que sumiu da
+    /// lista, ou que já tem o valor de outro Recibo, entra como um Item novo. O resto do arquivo e o padrão de quebra de linha ficam como estavam.
+    /// </summary>
+    /// <param name="pendentes">Os Itens pendentes que a IA viu; a posição de cada <see cref="CompraCasada"/> é nesta lista.</param>
+    /// <param name="anexo">O caminho da foto a partir da raiz do Vault (<c>Anexos/Recibo 2026-10-13.jpg</c>).</param>
+    /// <param name="now">Quando o Recibo foi confirmado (hora de Lisboa), para o título dele no bloco.</param>
+    public static (string Text, ResultadoDaConciliacao Resultado) Reconcile(
+        string text, IReadOnlyList<string> pendentes, LeituraDoRecibo leitura, string anexo, DateTimeOffset now)
+    {
+        var lines = VaultFiles.SplitLines(text, out var crlf);
+        var items = Items(text);
+        var used = new HashSet<int>();
+        var extras = leitura.Extras.Select(extra => (extra.Nome, Valor: extra.ValorCentimos)).ToList();
+        var comprados = 0;
+
+        foreach (var compra in leitura.Casadas)
+        {
+            if (compra.Item < 0 || compra.Item >= pendentes.Count)
+                continue;
+
+            var key = Normalize(pendentes[compra.Item]);
+            bool Livre(ItemNoArquivo item) => !used.Contains(item.Linha) && Normalize(item.Texto) == key;
+            var alvo = items.FirstOrDefault(item => !item.Marcado && Livre(item))
+                       ?? items.FirstOrDefault(item => item.Marcado && item.ValorCentimos is null && Livre(item));
+            if (alvo is null)
+            {
+                extras.Add((pendentes[compra.Item], compra.ValorCentimos));
+                continue;
+            }
+
+            used.Add(alvo.Linha);
+            lines[alvo.Linha] = Box().Replace(lines[alvo.Linha].TrimEnd(), match => match.Groups[1].Value + "x" + match.Groups[3].Value) + Dinheiro.Sufixo(compra.ValorCentimos);
+            comprados++;
+        }
+
+        if (extras.Count > 0)
+            InsertItemLines(lines, extras.Select(extra => $"- [x] {ItemName(extra.Nome)}{Dinheiro.Sufixo(extra.Valor)}").ToList());
+
+        AppendReceipt(lines, $"### {now.ToString("dd'/'MM'/'yyyy HH:mm", CultureInfo.InvariantCulture)} · {Dinheiro.Format(leitura.TotalCentimos)}", $"![[{anexo}]]");
+
+        var faltaram = items.Where(item => !item.Marcado && !used.Contains(item.Linha)).Select(item => item.Texto).ToList();
+        return (string.Join(crlf ? "\r\n" : "\n", lines), new ResultadoDaConciliacao(true, comprados, extras.Count, faltaram, faltaram.Count == 0));
+    }
+
+    /// <summary>O nome que a IA deu a um Item, limpo como o texto que o usuário digita: sem marcador colado, sem um valor no fim e sem espaços repetidos.</summary>
+    private static string ItemName(string name)
+    {
+        var clean = Spaces().Replace(LeadingMarker().Replace(Dinheiro.SepararSufixo(name.Trim()).Texto, ""), " ").Trim();
+        return clean.Length > 0 ? clean : "item";
+    }
+
+    /// <summary>Acrescenta um Recibo ao bloco <see cref="RecibosHeading"/> no fim da lista, criando o bloco no primeiro.</summary>
+    private static void AppendReceipt(List<string> lines, string title, string embed)
+    {
+        var firstBody = FirstLineAfterFrontmatter(lines);
+        var hasBlock = lines.FindIndex(firstBody, line => line.TrimEnd() == RecibosHeading) >= 0;
+        while (lines.Count > firstBody && lines[^1].Trim().Length == 0)
+            lines.RemoveAt(lines.Count - 1);
+
+        if (!hasBlock)
+        {
+            lines.Add("");
+            lines.Add(RecibosHeading);
+        }
+
+        lines.Add("");
+        lines.Add(title);
+        lines.Add(embed);
+        lines.Add("");
     }
 
     /// <summary>

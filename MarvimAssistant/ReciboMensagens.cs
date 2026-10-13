@@ -109,6 +109,36 @@ public static partial class ReciboMensagens
         return new VisaoDoRecibo(text, keyboard);
     }
 
+    /// <summary>Quantos nomes de pendentes o resumo da Conciliação lista; com mais, só diz quantos faltaram.</summary>
+    private const int MaxMissingNames = 5;
+
+    /// <summary>
+    /// O resumo que substitui a prévia depois do Confirmar: <c>✅ Recibo conciliado: 3 comprados, 1 fora da lista, faltaram azeite e
+    /// sal · 8,77 €</c>, com <c> · Lista da Semana concluída</c> no fim quando o Recibo marcou tudo o que faltava.
+    /// </summary>
+    public static string Conciliado(TipoDeLista tipo, ResultadoDaConciliacao resultado, long totalCentimos)
+    {
+        var parts = new List<string> { $"{resultado.Comprados} comprados" };
+        if (resultado.Extras > 0)
+            parts.Add($"{resultado.Extras} fora da lista");
+
+        if (resultado.Faltaram.Count > 0)
+            parts.Add($"faltaram {Missing(resultado.Faltaram)}");
+
+        var text = $"✅ Recibo conciliado: {string.Join(", ", parts)} · {Dinheiro.Format(totalCentimos)}";
+        return resultado.ListaConcluida ? $"{text} · Lista {tipo.ComArtigo()} concluída" : text;
+    }
+
+    /// <summary>Os pendentes em português corrido ("a", "a e b", "a, b e c"); com mais de <see cref="MaxMissingNames"/>, só a quantidade.</summary>
+    private static string Missing(IReadOnlyList<string> names)
+    {
+        if (names.Count > MaxMissingNames)
+            return $"{names.Count} itens";
+
+        var shown = names.Select(Short).ToList();
+        return shown.Count == 1 ? shown[0] : $"{string.Join(", ", shown.Take(shown.Count - 1))} e {shown[^1]}";
+    }
+
     /// <summary>A resposta a um Recibo ilegível: diz por que e pede outra foto.</summary>
     public static string Ilegivel(string? motivo) =>
         string.IsNullOrWhiteSpace(motivo) ? "📷 Não consegui ler o recibo. Manda outra foto" : $"📷 Não consegui ler o recibo ({motivo.Trim()}). Manda outra foto";

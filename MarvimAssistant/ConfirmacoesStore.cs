@@ -4,11 +4,12 @@ namespace MarvimAssistant;
 public abstract record Confirmacao(DateTimeOffset CriadaEm);
 
 /// <summary>
-/// A Conciliação de um Recibo à espera do Confirmar: a lista escolhida, o Anexo já guardado, os Itens pendentes que a IA viu (a
-/// posição de cada <see cref="CompraCasada"/> é nesta lista) e o que ela leu.
+/// A Conciliação de um Recibo à espera do Confirmar: a lista escolhida (o tipo e o <c>criada_em</c> dela em segundos Unix, para não
+/// gravar numa lista nova que nasceu depois), o Anexo já guardado, os Itens pendentes que a IA viu (a posição de cada
+/// <see cref="CompraCasada"/> é nesta lista) e o que ela leu.
 /// </summary>
 public sealed record ConfirmacaoDeRecibo(
-    DateTimeOffset CriadaEm, TipoDeLista Tipo, string Anexo, IReadOnlyList<string> Pendentes, LeituraDoRecibo Leitura) : Confirmacao(CriadaEm);
+    DateTimeOffset CriadaEm, TipoDeLista Tipo, long ListaCriadaEm, string Anexo, IReadOnlyList<string> Pendentes, LeituraDoRecibo Leitura) : Confirmacao(CriadaEm);
 
 /// <summary>
 /// Guarda as Confirmações em memória (ADR 0003), pelo id da mensagem do usuário que as originou. Não sobrevivem a um reinício e expiram
