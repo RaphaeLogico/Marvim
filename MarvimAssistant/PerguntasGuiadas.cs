@@ -38,6 +38,26 @@ public static class PerguntasGuiadas
         return false;
     }
 
+    /// <summary>O envio da pergunta do <c>/recibo</c> sem foto: pede a foto e diz em qual lista o Recibo será conciliado.</summary>
+    public static EnvioDeTexto EnvioDaPerguntaDeRecibo(TipoDeLista tipo) =>
+        new(ReciboMensagens.PerguntaDaFoto(tipo), new ForceReplyMarkup { InputFieldPlaceholder = "foto do recibo" });
+
+    /// <summary>Diz se a mensagem do usuário responde à pergunta de foto do <c>/recibo</c> de algum tipo de lista; <paramref name="tipo"/> é o dessa pergunta.</summary>
+    public static bool RespondidaDeRecibo(Message message, out TipoDeLista tipo)
+    {
+        foreach (var candidate in new[] { TipoDeLista.Semana, TipoDeLista.Mes })
+        {
+            if (Respondida(message, ReciboMensagens.PerguntaDaFoto(candidate)))
+            {
+                tipo = candidate;
+                return true;
+            }
+        }
+
+        tipo = default;
+        return false;
+    }
+
     /// <summary>Diz se a mensagem do usuário responde a <paramref name="pergunta"/>, enviada pelo próprio bot (não por alguém com o mesmo texto).</summary>
     public static bool Respondida(Message message, string pergunta) =>
         message.ReplyToMessage is { From.IsBot: true } replied && replied.Text == pergunta;

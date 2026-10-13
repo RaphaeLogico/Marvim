@@ -36,6 +36,14 @@ public static class ExtensaoDeImagem
     public static bool IsImage(string? mimeType) =>
         mimeType is not null && mimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) && mimeType.Length > "image/".Length;
 
+    /// <summary>O tipo MIME de uma extensão guardada (<c>.jpg</c>), ou null se não é uma extensão de imagem conhecida.</summary>
+    public static string? MimeTypeFor(string extension) =>
+        Formats.FirstOrDefault(format => format.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase)).MimeType;
+
+    /// <summary>Diz se a IA de visão lê o formato: JPEG, PNG, WebP e GIF. HEIC, TIFF e os outros ela recusa.</summary>
+    public static bool AceitaPelaIA(string? mimeType) =>
+        mimeType is not null && mimeType.ToLowerInvariant() is "image/jpeg" or "image/png" or "image/webp" or "image/gif";
+
     /// <summary>
     /// A extensão do nome do arquivo, em minúsculas, se for de imagem; senão a do tipo MIME; senão <see cref="Unknown"/>.
     /// </summary>

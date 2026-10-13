@@ -14,15 +14,19 @@ namespace MarvimAssistant;
 /// <param name="arquivos">O download dos arquivos que o usuário manda (as imagens das Notas).</param>
 /// <param name="timeProvider">O relógio: os horários dos Lembretes saem da hora de agora (as Notas usam a data da mensagem).</param>
 /// <param name="miniAppUrl">A página do seletor de data e hora (Mini App), em HTTPS. Sem ela o bot oferece só os atalhos de horário.</param>
-public sealed class TelegramUpdateHandler(
+/// <param name="leitor">A IA que lê a foto de um Recibo. Sem ela (ou sem chave configurada) o <c>/recibo</c> avisa que não está configurado.</param>
+/// <param name="digitacao">O "digitando…" mostrado enquanto a IA trabalha; sem ele, nada é mostrado.</param>
+/// <param name="confirmacoes">O armazém das Confirmações em memória; sem ele, o handler cria o seu.</param>
+public sealed partial class TelegramUpdateHandler(
     long allowedUserId, string vaultPath, ILogger<TelegramUpdateHandler> logger, LembreteStore lembretes, IArquivosDoTelegram arquivos, TimeProvider timeProvider, TimeSpan? retryDelay = null,
-    string? miniAppUrl = null)
+    string? miniAppUrl = null, ILeitorDeRecibos? leitor = null, IIndicadorDeDigitacao? digitacao = null, ConfirmacoesStore? confirmacoes = null)
 {
     private const string StartCommand = "/start";
     private const string ReminderCommand = "/" + LembreteMensagens.CommandName;
     private const string ShoppingCommand = "/" + ComprasMensagens.CommandName;
     private const string ShoppingListCommand = "/" + ComprasMensagens.ListCommandName;
     private const string ShoppingDoneCommand = "/" + ComprasMensagens.FinishCommandName;
+    private const string ReceiptCommand = "/" + ReciboMensagens.CommandName;
     private const string NoteCreatedReply = "✅ Nota criada";
     private const string UnsupportedContentReply = "Por enquanto só aceito texto e imagens";
     private const string ImageTitle = "Imagem";
@@ -52,6 +56,9 @@ public sealed class TelegramUpdateHandler(
     private readonly ApelidoStore _apelidos = new(vaultPath, logger);
     private readonly AnexoStore _anexos = new(vaultPath);
     private readonly ListaDeComprasStore _compras = new(vaultPath, logger, retryDelay);
+    private readonly ILeitorDeRecibos _leitor = leitor ?? new IASemConfiguracao();
+    private readonly IIndicadorDeDigitacao _digitacao = digitacao ?? new SemIndicadorDeDigitacao();
+    private readonly ConfirmacoesStore _confirmacoes = confirmacoes ?? new ConfirmacoesStore(timeProvider);
 
     /// <remarks>
     /// Não lança por falhas de gravação: elas viram a resposta de erro. A única exceção deliberada é
@@ -81,12 +88,19 @@ public sealed class TelegramUpdateHandler(
         if (message.Photo is { Length: > 0 } photos)
         {
             var photo = LargestPhoto(photos);
-            return await SaveImageAsync(message, photo.FileId, photo.FileSize, ExtensaoDeImagem.Photo, ct);
+            return ReciboMensagens.TryTipoDoRecibo(message, out var photoReceiptTipo)
+                ? await HandleReceiptAsync(message, photoReceiptTipo, photo.FileId, photo.FileSize, ExtensaoDeImagem.Photo, "image/jpeg", ct)
+                : await SaveImageAsync(message, photo.FileId, photo.FileSize, ExtensaoDeImagem.Photo, ct);
         }
 
         // Uma imagem enviada "como arquivo" (sem recompressão) chega como documento.
         if (message.Document is { } document && ExtensaoDeImagem.IsImage(document.MimeType))
-            return await SaveImageAsync(message, document.FileId, document.FileSize, ExtensaoDeImagem.For(document.FileName, document.MimeType!), ct);
+        {
+            var extension = ExtensaoDeImagem.For(document.FileName, document.MimeType!);
+            return ReciboMensagens.TryTipoDoRecibo(message, out var documentReceiptTipo)
+                ? await HandleReceiptAsync(message, documentReceiptTipo, document.FileId, document.FileSize, extension, document.MimeType!, ct)
+                : await SaveImageAsync(message, document.FileId, document.FileSize, extension, ct);
+        }
 
         if (message.Text is not { } text)
             return Resposta.Texto(UnsupportedContentReply);
@@ -136,6 +150,9 @@ public sealed class TelegramUpdateHandler(
             if (remindAt is not null)
                 return await ScheduleReminderAsync(messageId, remindAt.Value, ct);
         }
+
+        if (ReciboMensagens.TryParseCallback(callback.Data, out var receiptButton))
+            return await HandleReceiptButtonAsync(receiptButton, ct);
 
         if (ComprasMensagens.TryParseToque(callback.Data, out var itemButton))
             return await ToggleShoppingItemAsync(itemButton, ct);
@@ -255,6 +272,10 @@ public sealed class TelegramUpdateHandler(
     {
         var caption = message.Caption ?? "";
         var mediaGroupId = message.MediaGroupId;
+
+        // Uma imagem de um álbum que foi recusado por trazer a legenda /recibo: não vira uma Nota solta.
+        if (IsRefusedAlbumImage(message))
+            return Resposta.Nenhuma;
 
         // Uma mensagem reprocessada depois de uma queda: a Nota já existe, então não baixa nem grava de novo.
         if (_inbox.Exists(message.Id))
@@ -387,24 +408,32 @@ public sealed class TelegramUpdateHandler(
     /// ou o último erro se todas falharem. Um arquivo grande demais não é tentado de novo. Se o bot está sendo desligado, qualquer
     /// falha vira cancelamento: o worker não avança o offset e a mensagem volta na próxima partida.
     /// </summary>
-    private async Task<(string? Anexo, Exception? Error)> SaveAttachmentWithRetriesAsync(
-        int messageId, string stem, string fileId, string extension, CancellationToken ct)
+    private Task<(string? Value, Exception? Error)> SaveAttachmentWithRetriesAsync(
+        int messageId, string stem, string fileId, string extension, CancellationToken ct) =>
+        WithDownloadRetriesAsync(messageId, () => _anexos.SaveAsync(stem, extension, stream => arquivos.DownloadAsync(fileId, stream, ct), ct), ct);
+
+    /// <summary>
+    /// Roda um download (que grava o Anexo ou só traz os bytes) em até <see cref="Retentativa.MaxAttempts"/> tentativas, com o
+    /// intervalo da Nota. Devolve o resultado, ou o último erro se todas falharem. Um arquivo grande demais não é tentado de novo.
+    /// Se o bot está sendo desligado, qualquer falha vira cancelamento.
+    /// </summary>
+    private async Task<(T? Value, Exception? Error)> WithDownloadRetriesAsync<T>(int messageId, Func<Task<T>> download, CancellationToken ct)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return (await _anexos.SaveAsync(stem, extension, stream => arquivos.DownloadAsync(fileId, stream, ct), ct), null);
+                return (await download(), null);
             }
             catch (ArquivoGrandeDemaisException ex)
             {
-                return (null, ex);
+                return (default, ex);
             }
             catch (Exception ex)
             {
                 ct.ThrowIfCancellationRequested();
                 if (attempt == Retentativa.MaxAttempts)
-                    return (null, ex);
+                    return (default, ex);
 
                 logger.LogWarning(ex, "Falha ao baixar a imagem da mensagem {MessageId} (tentativa {Attempt} de {Max})", messageId, attempt, Retentativa.MaxAttempts);
                 await Task.Delay(retryDelay ?? Retentativa.DefaultDelay, ct);
@@ -430,6 +459,7 @@ public sealed class TelegramUpdateHandler(
             ReminderCommand => await CreateReminderAsync(message, arguments.Trim(), ct),
             ShoppingCommand => await HandleShoppingAsync(arguments, ct),
             ShoppingListCommand => HandleShoppingList(arguments),
+            ReceiptCommand => HandleReceiptCommand(arguments),
             // O /feito sozinho é o /compras /feito; com mais alguma coisa, cai nas regras de uso do /compras.
             ShoppingDoneCommand => await HandleShoppingAsync($"{ShoppingDoneCommand} {arguments}", ct),
             _ => Resposta.Texto(UnknownCommandReply),

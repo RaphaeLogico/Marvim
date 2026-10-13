@@ -8,3 +8,9 @@ public interface IIndicadorDeDigitacao
 {
     Task DigitandoAsync(CancellationToken ct);
 }
+
+/// <summary>Não mostra nada: o indicador quando não há Telegram para mostrá-lo (os testes, por exemplo).</summary>
+public sealed class SemIndicadorDeDigitacao : IIndicadorDeDigitacao
+{
+    public Task DigitandoAsync(CancellationToken ct) => Task.CompletedTask;
+}

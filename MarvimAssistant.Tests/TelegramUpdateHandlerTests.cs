@@ -25,8 +25,15 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 10, 8, 13, 32, 5, TimeSpan.Zero));
 
+    private readonly FakeLeitorDeRecibos _leitor = new();
+    private readonly FakeIndicadorDeDigitacao _digitacao = new();
+    private ConfirmacoesStore? _confirmacoesStore;
+
+    private ConfirmacoesStore Confirmacoes => _confirmacoesStore ??= new ConfirmacoesStore(_clock);
+
     private TelegramUpdateHandler NewHandler(TimeSpan retryDelay) =>
-        new(AllowedUserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, _lembretes, _arquivos, _clock, retryDelay);
+        new(AllowedUserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, _lembretes, _arquivos, _clock, retryDelay,
+            leitor: _leitor, digitacao: _digitacao, confirmacoes: Confirmacoes);
 
     public void Dispose()
     {

@@ -65,7 +65,9 @@ builder.Services.AddSingleton(sp => new TelegramUpdateHandler(
     sp.GetRequiredService<LembreteStore>(),
     sp.GetRequiredService<IArquivosDoTelegram>(),
     sp.GetRequiredService<TimeProvider>(),
-    miniAppUrl: sp.GetRequiredService<IOptions<TelegramOptions>>().Value.MiniAppUrl));
+    miniAppUrl: sp.GetRequiredService<IOptions<TelegramOptions>>().Value.MiniAppUrl,
+    leitor: sp.GetRequiredService<ILeitorDeRecibos>(),
+    digitacao: sp.GetRequiredService<IIndicadorDeDigitacao>()));
 
 builder.Services.AddSingleton<IArquivosDoTelegram>(sp => new TelegramArquivos(sp.GetRequiredService<ITelegramBotClient>()));
 
