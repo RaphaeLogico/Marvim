@@ -10,7 +10,7 @@ public sealed class DisparoDeLembretesTests : IDisposable
     private readonly string _vault;
     private readonly FakeTimeProvider _clock = new(DateTimeOffset.Parse("2026-10-08T13:00:00Z", CultureInfo.InvariantCulture)); // 14:00 em Lisboa
     private readonly FakeEnvio _envio = new();
-    private readonly CapturingLogger _log = new();
+    private readonly CapturingLogger<DisparoDeLembretes> _log = new();
     private readonly DisparoDeLembretes _disparo;
 
     public DisparoDeLembretesTests()
@@ -25,18 +25,6 @@ public sealed class DisparoDeLembretesTests : IDisposable
     {
         if (Directory.Exists(_vault))
             Directory.Delete(_vault, recursive: true);
-    }
-
-    private sealed class CapturingLogger : ILogger<DisparoDeLembretes>
-    {
-        public List<(LogLevel Level, string Message)> Entries { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entries.Add((logLevel, formatter(state, exception)));
     }
 
     private string LembretesFolder => Path.Combine(_vault, "Lembretes");

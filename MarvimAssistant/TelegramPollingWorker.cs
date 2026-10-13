@@ -17,7 +17,13 @@ public sealed class TelegramPollingWorker(
 {
     private static readonly UpdateType[] AllowedUpdates = [UpdateType.Message, UpdateType.CallbackQuery];
 
-    private readonly TimeSpan _retryDelay = retryDelay ?? TimeSpan.FromSeconds(5);
+    /// <summary>Quanto o Telegram segura cada busca de updates esperando que chegue algum (o Long Polling).</summary>
+    public static readonly TimeSpan LongPollingTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>Espera entre uma busca de updates que falhou e a próxima.</summary>
+    public static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromSeconds(5);
+
+    private readonly TimeSpan _retryDelay = retryDelay ?? DefaultRetryDelay;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -28,23 +34,22 @@ public sealed class TelegramPollingWorker(
             Update[] updates;
             try
             {
-                updates = await bot.GetUpdates(offset, timeout: 30, allowedUpdates: AllowedUpdates, cancellationToken: stoppingToken);
+                updates = await bot.GetUpdates(
+                    offset, timeout: (int)LongPollingTimeout.TotalSeconds, allowedUpdates: AllowedUpdates, cancellationToken: stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 break;
             }
-            catch (Exception ex) when (ex is RequestException and not ApiRequestException)
-            {
-                // Rede instável (timeout, conexão derrubada, PC que acordou do repouso): acontece e se resolve sozinha na tentativa
-                // seguinte, então basta uma linha, sem o stack trace.
-                logger.LogWarning("Sem resposta do Telegram ({Reason}); tentando de novo em {Delay}", ex.Message, _retryDelay);
-                await Task.Delay(_retryDelay, stoppingToken);
-                continue;
-            }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Falha ao buscar updates do Telegram; tentando de novo em {Delay}", _retryDelay);
+                // Rede instável (timeout, conexão derrubada, PC que acordou do repouso) acontece e se resolve sozinha na tentativa
+                // seguinte: basta uma linha com o motivo, sem o stack trace. O resto continua sendo erro.
+                if (ex is RequestException { InnerException: HttpRequestException or TaskCanceledException } and not ApiRequestException)
+                    logger.LogWarning("Sem resposta do Telegram ({Reason}); tentando de novo em {Delay}", ex.InnerException.Message, _retryDelay);
+                else
+                    logger.LogError(ex, "Falha ao buscar updates do Telegram; tentando de novo em {Delay}", _retryDelay);
+
                 await Task.Delay(_retryDelay, stoppingToken);
                 continue;
             }

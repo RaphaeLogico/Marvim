@@ -63,20 +63,35 @@ public sealed class TelegramPollingWorkerTests : IDisposable
     };
 
     /// <summary>Roda o worker até ele entregar os updates dados, e devolve o que ele pediu ao Telegram, na ordem.</summary>
-    private async Task<IReadOnlyList<object>> RunAsync(Func<object, Exception?>? failure, params Update[] updates)
+    private async Task<IReadOnlyList<object>> RunAsync(Func<object, Exception?>? failure, params Update[] updates) =>
+        (await RunWithLogAsync(failure, updatesFailures: [], updates)).Requests;
+
+    /// <summary>
+    /// Roda o worker até ele entregar os updates dados, com as buscas de updates lançando antes as falhas dadas (uma por busca),
+    /// e devolve o que ele registrou no log e o que pediu ao Telegram.
+    /// </summary>
+    private async Task<(IReadOnlyList<(LogLevel Level, Exception? Exception, string Message)> Log, IReadOnlyList<object> Requests)> RunWithLogAsync(
+        Func<object, Exception?>? failure, Exception[] updatesFailures, params Update[] updates)
     {
         var (client, fake) = FakeTelegramBot.Create(updates);
         fake.Failure = failure;
+        foreach (var updatesFailure in updatesFailures)
+            fake.UpdatesFailures.Enqueue(updatesFailure);
         var handler = new TelegramUpdateHandler(
             UserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, new LembreteStore(_vault, NullLogger.Instance), new FakeArquivos(),
             new FakeTimeProvider(new DateTimeOffset(2026, 10, 8, 13, 32, 5, TimeSpan.Zero)), TimeSpan.Zero);
-        var worker = new TelegramPollingWorker(client, handler, NullLogger<TelegramPollingWorker>.Instance);
+        var logger = new CapturingLogger<TelegramPollingWorker>();
+        var worker = new TelegramPollingWorker(client, handler, logger, retryDelay: TimeSpan.Zero);
 
         await worker.StartAsync(CancellationToken.None);
         Assert.True(await Task.Run(() => fake.Shutdown.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(10))), "O worker não terminou de entregar os updates");
         await worker.StopAsync(CancellationToken.None);
-        return fake.Requests;
+        return (logger.Entries, fake.Requests);
     }
+
+    /// <summary>O que o Telegram.Bot lança quando o HttpClient desiste de esperar a resposta (a conexão morreu).</summary>
+    private static RequestException Timeout() =>
+        new("Bot API Request timed out", new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout of 45 seconds elapsing."));
 
     private void WriteList(string content)
     {
@@ -152,64 +167,60 @@ public sealed class TelegramPollingWorkerTests : IDisposable
         Assert.IsType<EditMessageTextRequest>(Assert.Single(requests));
     }
 
-    /// <summary>Roda o worker com falhas na busca de updates e devolve o que ele registrou no log e o que enviou ao Telegram.</summary>
-    private async Task<(IReadOnlyList<(LogLevel Level, Exception? Exception, string Message)> Log, IReadOnlyList<object> Requests)> RunComFalhasNaBuscaAsync(
-        Exception[] failures, params Update[] updates)
+    [Fact]
+    public async Task Sem_resposta_do_Telegram_o_worker_tenta_de_novo_e_entrega_o_update()
     {
-        var (client, fake) = FakeTelegramBot.Create(updates);
-        foreach (var failure in failures)
-            fake.UpdatesFailures.Enqueue(failure);
-        var handler = new TelegramUpdateHandler(
-            UserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, new LembreteStore(_vault, NullLogger.Instance), new FakeArquivos(),
-            new FakeTimeProvider(new DateTimeOffset(2026, 10, 8, 13, 32, 5, TimeSpan.Zero)), TimeSpan.Zero);
-        var logger = new CapturingLogger();
-        var worker = new TelegramPollingWorker(client, handler, logger, retryDelay: TimeSpan.Zero);
+        var (_, requests) = await RunWithLogAsync(null, [Timeout(), Timeout()], Text("/lembrete"));
 
-        await worker.StartAsync(CancellationToken.None);
-        Assert.True(await Task.Run(() => fake.Shutdown.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(10))), "O worker não terminou de entregar os updates");
-        await worker.StopAsync(CancellationToken.None);
-        return (logger.Entries, fake.Requests);
+        Assert.Equal("⏰ O que devo lembrar?", Assert.IsType<SendMessageRequest>(Assert.Single(requests)).Text);
     }
 
     [Fact]
-    public async Task Sem_resposta_do_Telegram_o_worker_avisa_em_uma_linha_e_tenta_de_novo()
+    public async Task Sem_resposta_do_Telegram_cada_tentativa_vira_um_aviso_de_uma_linha_com_o_motivo()
     {
-        var timeout = new RequestException("Bot API Request timed out", new TaskCanceledException("HttpClient.Timeout"));
+        var (log, _) = await RunWithLogAsync(null, [Timeout(), Timeout()], Text("/lembrete"));
 
-        var (log, requests) = await RunComFalhasNaBuscaAsync([timeout, timeout], Text("/lembrete"));
-
-        // Voltou a buscar e entregou o update depois das duas falhas.
-        Assert.IsType<SendMessageRequest>(Assert.Single(requests));
+        Assert.Equal(2, log.Count);
         Assert.All(log, entry =>
         {
             Assert.Equal(LogLevel.Warning, entry.Level);
             Assert.Null(entry.Exception);
-            Assert.Contains("Bot API Request timed out", entry.Message);
+            Assert.Contains("HttpClient.Timeout of 45 seconds", entry.Message);
         });
-        Assert.Equal(2, log.Count);
     }
 
     [Fact]
-    public async Task Falha_que_nao_e_de_rede_na_busca_continua_sendo_erro_com_a_excecao()
+    public async Task Rede_que_recusa_a_conexao_tambem_vira_aviso_com_o_motivo()
     {
-        var (log, requests) = await RunComFalhasNaBuscaAsync([new ApiRequestException("Unauthorized", 401)], Text("/lembrete"));
+        var dns = new RequestException("Bot API Service Failure", new HttpRequestException("No such host is known. (api.telegram.org:443)"));
 
-        Assert.IsType<SendMessageRequest>(Assert.Single(requests));
+        var (log, _) = await RunWithLogAsync(null, [dns], Text("/lembrete"));
+
+        var entry = Assert.Single(log);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("No such host is known", entry.Message);
+    }
+
+    [Fact]
+    public async Task Resposta_recusada_pelo_Telegram_na_busca_continua_sendo_erro_com_a_excecao()
+    {
+        var (log, _) = await RunWithLogAsync(null, [new ApiRequestException("Unauthorized", 401)], Text("/lembrete"));
+
         var entry = Assert.Single(log);
         Assert.Equal(LogLevel.Error, entry.Level);
         Assert.IsType<ApiRequestException>(entry.Exception);
     }
 
-    private sealed class CapturingLogger : ILogger<TelegramPollingWorker>
+    [Fact]
+    public async Task Resposta_ilegivel_do_Telegram_na_busca_continua_sendo_erro_com_a_excecao()
     {
-        public List<(LogLevel Level, Exception? Exception, string Message)> Entries { get; } = [];
+        var invalid = new RequestException("Required properties are missing", new System.Text.Json.JsonException("JSON inválido"));
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        var (log, _) = await RunWithLogAsync(null, [invalid], Text("/lembrete"));
 
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entries.Add((logLevel, exception, formatter(state, exception)));
+        var entry = Assert.Single(log);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.Same(invalid, entry.Exception);
     }
 
     [Fact]
