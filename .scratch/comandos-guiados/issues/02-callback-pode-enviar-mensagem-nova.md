@@ -10,7 +10,7 @@
 - [x] A ordem fica: edição (se houver), envios, resposta ao callback (a resposta ao callback continua por último, para uma falha dela não impedir o resto)
 - [x] Um toque sobre uma mensagem inacessível (sem `Message`) descarta o envio com aviso no log, como a edição já faz
 - [x] O comentário de `Resposta.Envio` deixa de dizer "só para updates de mensagem, não de callback"
-- [x] Sem teste automatizado (o worker está fora dos testes); validado à mão junto com o ticket 03
+- [x] Sem teste automatizado neste ticket; coberto de ponta a ponta no ticket 03 (`TelegramPollingWorkerTests`) e validado à mão
 
 ## Comments
 
