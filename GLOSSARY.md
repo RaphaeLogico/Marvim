@@ -21,8 +21,8 @@ Várias imagens enviadas de uma vez no Telegram. Viram uma Nota só, com um Anex
 _Avoid_: galeria, grupo de mídia, lote
 
 **Anexo**:
-Uma imagem enviada ao Marvim, guardada no Vault e mostrada dentro da Nota que a recebeu.
-_Avoid_: mídia, attachment, arquivo
+Uma imagem enviada ao Marvim, guardada em `Anexos/` no Vault e mostrada dentro da Nota ou da Lista de Compras que a recebeu.
+_Avoid_: mídia, attachment, arquivo, asset
 
 **Categoria**:
 O assunto ao qual uma Nota pertence (por exemplo Finanças, Trabalho, Família). Uma Nota pode ter várias Categorias ou nenhuma, e qualquer assunto novo pode virar Categoria.
@@ -51,6 +51,18 @@ _Avoid_: lista, carrinho, rancho
 **Item**:
 Uma linha de uma Lista de Compras: algo a comprar, pendente ou marcado como comprado. Não é sinônimo de Nota.
 _Avoid_: produto, linha, entrada
+
+**Recibo**:
+A foto de um cupom fiscal enviada com `/recibo`, guardada como Anexo e conciliada com uma Lista de Compras ativa. Não é uma Nota.
+_Avoid_: cupom, nota fiscal, talão, comprovante
+
+**Conciliação**:
+Casar as linhas de um Recibo com os Itens pendentes de uma Lista de Compras: os casados ficam marcados com o valor pago, os que não estavam na lista entram como Itens extras já marcados, e o que sobrou fica pendente.
+_Avoid_: reconciliação, matching, baixa
+
+**Confirmação**:
+Uma ação que o Marvim propõe e só grava depois do toque em Confirmar (a Conciliação de um Recibo, o que foi entendido de um áudio). Fica só na memória do bot e expira com um reinício ou depois de 24 h.
+_Avoid_: rascunho, pendência, prévia
 
 **Painel de Compras**:
 A nota fixa que o Marvim mantém em `Compras/` com os links para as Listas de Compras ativas e o histórico das concluídas. Não é um Hub: não representa uma Categoria.
