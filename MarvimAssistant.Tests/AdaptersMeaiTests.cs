@@ -132,6 +132,48 @@ public sealed class AdaptersMeaiTests
         Assert.Equal("foto desfocada", leitura.Motivo);
     }
 
+    // ----- Interpretação da fala -----
+
+    private const string RespostaDaFala = """{ "acao": "compras", "itens": ["leite", "pão"], "lista": "semana", "texto": null, "quando": null, "periodo": null }""";
+
+    [Fact]
+    public async Task O_interprete_manda_instrucoes_agora_e_a_fala_e_le_a_intencao()
+    {
+        var chat = new FakeChatClient(RespostaDaFala);
+        var agora = new DateTimeOffset(2026, 10, 13, 10, 5, 0, TimeSpan.FromHours(1));
+
+        var intencao = await new InterpretacaoDeFalaMeai(chat).InterpretarAsync("compra leite e pão", null, agora, CancellationToken.None);
+
+        Assert.Equal(AcaoDaFala.Compras, intencao.Acao);
+        Assert.Equal(["leite", "pão"], intencao.Itens);
+        Assert.Equal(2, chat.Messages.Count);
+        Assert.Equal(ContratoDaFala.Instrucoes, chat.Messages[0].Text);
+        Assert.Contains("Agora: terça-feira, 13/10/2026 10:05", chat.Messages[1].Text);
+        Assert.Contains("Fala: \"compra leite e pão\"", chat.Messages[1].Text);
+        var format = Assert.IsType<ChatResponseFormatJson>(chat.Options!.ResponseFormat);
+        Assert.Equal("intencao_da_fala", format.SchemaName);
+    }
+
+    [Fact]
+    public async Task O_interprete_leva_a_fala_anterior_numa_correcao()
+    {
+        var chat = new FakeChatClient(RespostaDaFala);
+
+        await new InterpretacaoDeFalaMeai(chat).InterpretarAsync("não, é pro mês", "compra leite", DateTimeOffset.UnixEpoch, CancellationToken.None);
+
+        Assert.Contains("Fala anterior: \"compra leite\"", chat.Messages[1].Text);
+        Assert.Contains("Correção: \"não, é pro mês\"", chat.Messages[1].Text);
+    }
+
+    [Fact]
+    public async Task O_interprete_valida_a_resposta_com_o_contrato()
+    {
+        var chat = new FakeChatClient("não sei");
+
+        await Assert.ThrowsAsync<RespostaDaIAInvalidaException>(
+            () => new InterpretacaoDeFalaMeai(chat).InterpretarAsync("oi", null, DateTimeOffset.UnixEpoch, CancellationToken.None));
+    }
+
     // ----- Transcrição -----
 
     [Fact]

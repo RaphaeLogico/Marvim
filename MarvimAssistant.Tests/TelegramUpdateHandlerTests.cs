@@ -27,13 +27,15 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
     private readonly FakeLeitorDeRecibos _leitor = new();
     private readonly FakeIndicadorDeDigitacao _digitacao = new();
+    private readonly FakeTranscricaoDeAudio _transcricao = new();
+    private readonly FakeInterpretacaoDeFala _interpretacao = new();
     private ConfirmacoesStore? _confirmacoesStore;
 
     private ConfirmacoesStore Confirmacoes => _confirmacoesStore ??= new ConfirmacoesStore(_clock);
 
     private TelegramUpdateHandler NewHandler(TimeSpan retryDelay) =>
         new(AllowedUserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, _lembretes, _arquivos, _clock, retryDelay,
-            leitor: _leitor, digitacao: _digitacao, confirmacoes: Confirmacoes);
+            leitor: _leitor, digitacao: _digitacao, confirmacoes: Confirmacoes, transcricao: _transcricao, interpretacao: _interpretacao);
 
     public void Dispose()
     {
@@ -218,7 +220,8 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
 
     public static TheoryData<string, Action<Message>> MensagensSemTexto => new()
     {
-        { "áudio de voz", m => m.Voice = new Voice { FileId = "f", FileUniqueId = "u", Duration = 1 } },
+        { "áudio como arquivo", m => m.Audio = new Audio { FileId = "f", FileUniqueId = "u", Duration = 1 } },
+        { "vídeo-nota", m => m.VideoNote = new VideoNote { FileId = "f", FileUniqueId = "u", Length = 240, Duration = 1 } },
         { "sticker", m => m.Sticker = AnySticker() },
         { "arquivo", m => m.Document = new Document { FileId = "f", FileUniqueId = "u" } },
     };
@@ -229,7 +232,7 @@ public sealed partial class TelegramUpdateHandlerTests : IDisposable
     {
         var reply = await _handler.HandleAsync(NonTextUpdate(configure), CancellationToken.None);
 
-        Assert.Equal(Resposta.Texto("Por enquanto só aceito texto e imagens"), reply);
+        Assert.Equal(Resposta.Texto("Por enquanto só aceito texto, imagens e mensagens de voz"), reply);
         Assert.Empty(InboxFiles());
     }
 

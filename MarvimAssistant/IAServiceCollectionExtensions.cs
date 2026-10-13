@@ -26,6 +26,7 @@ public static class IAServiceCollectionExtensions
 
         var openAi = CreateClient(llm.ApiKey, handler);
         services.AddSingleton<ILeitorDeRecibos>(new LeitorDeRecibosMeai(openAi.GetChatClient(llm.ModeloVisao).AsIChatClient()));
+        services.AddSingleton<IInterpretacaoDeFala>(new InterpretacaoDeFalaMeai(openAi.GetChatClient(llm.ModeloTexto).AsIChatClient()));
 #pragma warning disable MEAI001 // ISpeechToTextClient ainda é experimental no Microsoft.Extensions.AI (ADR 0002).
         services.AddSingleton<ITranscricaoDeAudio>(new TranscricaoDeAudioMeai(openAi.GetAudioClient(llm.ModeloTranscricao).AsISpeechToTextClient()));
 #pragma warning restore MEAI001

@@ -77,6 +77,24 @@ public sealed class ClienteOpenAITests
     }
 
     [Fact]
+    public async Task A_fala_sai_para_o_chat_da_OpenAI_com_o_modelo_de_texto_e_o_schema_da_intencao()
+    {
+        var servidor = new ServidorFalso(_ => Completion("""{ "acao": "nota", "itens": [], "lista": "semana", "texto": "ideia", "quando": null, "periodo": null }"""));
+        using var provider = Provider(servidor);
+
+        var intencao = await provider.GetRequiredService<IInterpretacaoDeFala>().InterpretarAsync("uma ideia", null, DateTimeOffset.UnixEpoch, CancellationToken.None);
+
+        Assert.Equal(AcaoDaFala.Nota, intencao.Acao);
+        var requisicao = Assert.Single(servidor.Requisicoes);
+        Assert.EndsWith("/chat/completions", requisicao.Url);
+        using var body = JsonDocument.Parse(requisicao.Corpo);
+        Assert.Equal("modelo-texto", body.RootElement.GetProperty("model").GetString());
+        var formato = body.RootElement.GetProperty("response_format");
+        Assert.Equal("intencao_da_fala", formato.GetProperty("json_schema").GetProperty("name").GetString());
+        Assert.Contains("compras", formato.GetProperty("json_schema").GetProperty("schema").GetRawText());
+    }
+
+    [Fact]
     public async Task A_voz_sai_para_a_transcricao_da_OpenAI_com_o_arquivo_chamado_ogg()
     {
         var servidor = new ServidorFalso(_ => """{ "text": " compra leite e pão " }""");

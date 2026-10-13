@@ -17,9 +17,12 @@ namespace MarvimAssistant;
 /// <param name="leitor">A IA que lê a foto de um Recibo. Sem ela (ou sem chave configurada) o <c>/recibo</c> avisa que não está configurado.</param>
 /// <param name="digitacao">O "digitando…" mostrado enquanto a IA trabalha; sem ele, nada é mostrado.</param>
 /// <param name="confirmacoes">O armazém das Confirmações em memória; sem ele, o handler cria o seu.</param>
+/// <param name="transcricao">A IA que transcreve as mensagens de voz. Sem ela (ou sem chave configurada) a voz avisa que não está configurada.</param>
+/// <param name="interpretacao">A IA que entende o que foi falado. Sem ela, a fala vira uma Nota.</param>
 public sealed partial class TelegramUpdateHandler(
     long allowedUserId, string vaultPath, ILogger<TelegramUpdateHandler> logger, LembreteStore lembretes, IArquivosDoTelegram arquivos, TimeProvider timeProvider, TimeSpan? retryDelay = null,
-    string? miniAppUrl = null, ILeitorDeRecibos? leitor = null, IIndicadorDeDigitacao? digitacao = null, ConfirmacoesStore? confirmacoes = null)
+    string? miniAppUrl = null, ILeitorDeRecibos? leitor = null, IIndicadorDeDigitacao? digitacao = null, ConfirmacoesStore? confirmacoes = null,
+    ITranscricaoDeAudio? transcricao = null, IInterpretacaoDeFala? interpretacao = null)
 {
     private const string StartCommand = "/start";
     private const string ReminderCommand = "/" + LembreteMensagens.CommandName;
@@ -28,7 +31,7 @@ public sealed partial class TelegramUpdateHandler(
     private const string ShoppingDoneCommand = "/" + ComprasMensagens.FinishCommandName;
     private const string ReceiptCommand = "/" + ReciboMensagens.CommandName;
     private const string NoteCreatedReply = "✅ Nota criada";
-    private const string UnsupportedContentReply = "Por enquanto só aceito texto e imagens";
+    private const string UnsupportedContentReply = "Por enquanto só aceito texto, imagens e mensagens de voz";
     private const string ImageTitle = "Imagem";
     private const string ImageTooBigReply = "❌ Imagem grande demais (máximo 20 MB)";
     private const long MaxImageBytes = 20L * 1024 * 1024; // o limite de download dos bots do Telegram
@@ -59,6 +62,8 @@ public sealed partial class TelegramUpdateHandler(
     private readonly ILeitorDeRecibos _leitor = leitor ?? new IASemConfiguracao();
     private readonly IIndicadorDeDigitacao _digitacao = digitacao ?? new SemIndicadorDeDigitacao();
     private readonly ConfirmacoesStore _confirmacoes = confirmacoes ?? new ConfirmacoesStore(timeProvider);
+    private readonly ITranscricaoDeAudio _transcricao = transcricao ?? new IASemConfiguracao();
+    private readonly IInterpretacaoDeFala _interpretacao = interpretacao ?? new IASemConfiguracao();
 
     /// <remarks>
     /// Não lança por falhas de gravação: elas viram a resposta de erro. A única exceção deliberada é
@@ -102,11 +107,18 @@ public sealed partial class TelegramUpdateHandler(
                 : await SaveImageAsync(message, document.FileId, document.FileSize, extension, ct);
         }
 
+        if (message.Voice is { } voice)
+            return await HandleVoiceAsync(message, voice, ct);
+
         if (message.Text is not { } text)
             return Resposta.Texto(UnsupportedContentReply);
 
         if (text.StartsWith('/'))
             return await HandleCommandAsync(message, text, ct);
+
+        // Responder à prévia de uma mensagem de voz com texto é a correção dela.
+        if (VozMensagens.TryReadPreview(message.ReplyToMessage, out var previewedSpeech))
+            return await ProposeSpeechAsync(message, text.Trim(), previewedSpeech, ct);
 
         // A resposta à pergunta de um comando que chegou vazio (ver PerguntasGuiadas) é o texto que faltava nele.
         if (PerguntasGuiadas.Respondida(message, PerguntasGuiadas.Lembrete))
@@ -153,6 +165,9 @@ public sealed partial class TelegramUpdateHandler(
 
         if (ReciboMensagens.TryParseCallback(callback.Data, out var receiptButton))
             return await HandleReceiptButtonAsync(receiptButton, ct);
+
+        if (VozMensagens.TryParseCallback(callback.Data, out var speechButton))
+            return await HandleVoiceButtonAsync(speechButton, ct);
 
         if (ComprasMensagens.TryParseToque(callback.Data, out var itemButton))
             return await ToggleShoppingItemAsync(itemButton, ct);

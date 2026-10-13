@@ -87,13 +87,14 @@ public sealed class ConfiguracaoDaIATests : IDisposable
     }
 
     [Fact]
-    public void Com_chave_o_Recibo_e_a_transcricao_usam_os_adapters_da_IA_sem_chamar_a_rede()
+    public void Com_chave_o_Recibo_a_transcricao_e_a_interpretacao_usam_os_adapters_da_IA_sem_chamar_a_rede()
     {
         var llm = new LlmOptions { ApiKey = "sk-teste", ModeloVisao = "v", ModeloTexto = "t", ModeloTranscricao = "w" };
         using var provider = new ServiceCollection().AddIA(llm).BuildServiceProvider();
 
         Assert.IsType<LeitorDeRecibosMeai>(provider.GetRequiredService<ILeitorDeRecibos>());
         Assert.IsType<TranscricaoDeAudioMeai>(provider.GetRequiredService<ITranscricaoDeAudio>());
+        Assert.IsType<InterpretacaoDeFalaMeai>(provider.GetRequiredService<IInterpretacaoDeFala>());
     }
 
     [Fact]

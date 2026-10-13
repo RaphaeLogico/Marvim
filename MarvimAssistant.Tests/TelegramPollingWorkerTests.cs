@@ -18,6 +18,7 @@ public sealed class TelegramPollingWorkerTests : IDisposable
     private const long UserId = 42;
 
     private readonly string _vault = Path.Combine(Path.GetTempPath(), "marvim-worker-" + Guid.NewGuid().ToString("N"));
+    private readonly FakeInterpretacaoDeFala _interpretacao = new();
 
     public TelegramPollingWorkerTests() => Directory.CreateDirectory(_vault);
 
@@ -79,7 +80,7 @@ public sealed class TelegramPollingWorkerTests : IDisposable
             fake.UpdatesFailures.Enqueue(updatesFailure);
         var handler = new TelegramUpdateHandler(
             UserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, new LembreteStore(_vault, NullLogger.Instance), new FakeArquivos(),
-            new FakeTimeProvider(new DateTimeOffset(2026, 10, 8, 13, 32, 5, TimeSpan.Zero)), TimeSpan.Zero);
+            new FakeTimeProvider(new DateTimeOffset(2026, 10, 8, 13, 32, 5, TimeSpan.Zero)), TimeSpan.Zero, interpretacao: _interpretacao);
         var logger = new CapturingLogger<TelegramPollingWorker>();
         var worker = new TelegramPollingWorker(client, handler, logger, retryDelay: TimeSpan.Zero);
 
@@ -234,5 +235,66 @@ public sealed class TelegramPollingWorkerTests : IDisposable
             requests,
             first => Assert.IsType<EditMessageTextRequest>(first),
             second => Assert.IsType<AnswerCallbackQueryRequest>(second));
+    }
+
+    // ----- Correção de uma prévia de voz: o bot edita a mensagem antiga -----
+
+    private static Update CorrectionOfVoicePreview()
+    {
+        var preview = VozMensagens.Previa("tenho uma ideia", VozMensagens.AcaoDeNota("Ideia", []), interpretacaoFalhou: false, 3);
+        var update = Text("e acrescenta a data");
+        update.Message!.ReplyToMessage = new Message
+        {
+            Id = 99,
+            Date = new DateTime(2026, 10, 8, 13, 31, 0, DateTimeKind.Utc),
+            Text = preview.Texto,
+            ReplyMarkup = preview.Teclado,
+            From = new User { Id = 777, IsBot = true, FirstName = "Marvim" },
+            Chat = new Chat { Id = UserId, Type = ChatType.Private },
+        };
+        return update;
+    }
+
+    [Fact]
+    public async Task Corrigir_uma_previa_de_voz_edita_a_previa_antiga_antes_de_enviar_a_nova()
+    {
+        _interpretacao.Intencao = new Intencao(AcaoDaFala.Nota, [], TipoDeLista.Semana, "Ideia com data");
+
+        var requests = await RunAsync(null, CorrectionOfVoicePreview());
+
+        Assert.Collection(
+            requests,
+            first =>
+            {
+                var edit = Assert.IsType<EditMessageTextRequest>(first);
+                Assert.Equal(UserId, edit.ChatId.Identifier);
+                Assert.Equal(99, edit.MessageId);
+                Assert.Equal("↩️ Corrigido abaixo", edit.Text);
+                Assert.Null(edit.ReplyMarkup);
+            },
+            second =>
+            {
+                var send = Assert.IsType<SendMessageRequest>(second);
+                Assert.Equal(7, send.ReplyParameters!.MessageId);
+                Assert.StartsWith("🎙️ \"tenho uma ideia ➜ e acrescenta a data\"", send.Text);
+                Assert.IsType<InlineKeyboardMarkup>(send.ReplyMarkup);
+            });
+    }
+
+    [Fact]
+    public async Task Falha_ao_editar_a_previa_antiga_nao_impede_a_nova_previa_e_vai_para_o_log()
+    {
+        _interpretacao.Intencao = new Intencao(AcaoDaFala.Nota, [], TipoDeLista.Semana, "Ideia com data");
+
+        var (log, requests) = await RunWithLogAsync(
+            request => request is EditMessageTextRequest ? new ApiRequestException("Bad Request: message can't be edited", 400) : null,
+            updatesFailures: [],
+            CorrectionOfVoicePreview());
+
+        Assert.Collection(
+            requests,
+            first => Assert.IsType<EditMessageTextRequest>(first),
+            second => Assert.IsType<SendMessageRequest>(second));
+        Assert.Contains(log, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("99"));
     }
 }

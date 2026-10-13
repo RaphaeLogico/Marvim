@@ -117,40 +117,27 @@ public sealed partial class TelegramUpdateHandler
     }
 
     /// <summary>
-    /// Pede à IA a leitura do Recibo, em até <see cref="Retentativa.MaxAttempts"/> tentativas: rede, timeout e resposta fora do contrato
-    /// são falhas passageiras e a leitura é repetida. Devolve a leitura, ou, quando não há leitura a mostrar, a mensagem para o usuário
-    /// (a IA não está configurada, o Recibo é ilegível ou as tentativas acabaram). Se o bot está sendo desligado, qualquer falha vira
-    /// cancelamento: o worker não avança o offset e a mensagem volta na próxima partida.
+    /// Pede à IA a leitura do Recibo (ver <see cref="CallAiWithRetriesAsync{T}"/> para as retentativas). Devolve a leitura, ou, quando não
+    /// há leitura a mostrar, a mensagem para o usuário: a IA não está configurada, o Recibo é ilegível ou as tentativas acabaram.
     /// </summary>
     private async Task<(LeituraDoRecibo? Leitura, string? Falha)> ReadReceiptAsync(
         byte[] imagem, string mimeType, IReadOnlyList<string> pendentes, CancellationToken ct)
     {
-        for (var attempt = 1; ; attempt++)
-        {
-            await _digitacao.DigitandoAsync(ct);
-            try
+        var (leitura, error) = await CallAiWithRetriesAsync(
+            async () =>
             {
                 using var stream = new MemoryStream(imagem);
-                var leitura = await _leitor.LerAsync(stream, mimeType, pendentes, ct);
-                return leitura.Legivel ? (leitura, null) : (null, ReciboMensagens.Ilegivel(leitura.Motivo));
-            }
-            catch (IANaoConfiguradaException)
-            {
-                return (null, ReciboMensagens.NotConfiguredReply);
-            }
-            catch (Exception ex)
-            {
-                ct.ThrowIfCancellationRequested();
-                if (attempt == Retentativa.MaxAttempts)
-                {
-                    logger.LogError(ex, "Não foi possível ler o Recibo depois de {Attempts} tentativas", attempt);
-                    return (null, ReciboMensagens.ReadFailedReply);
-                }
+                return await _leitor.LerAsync(stream, mimeType, pendentes, ct);
+            },
+            "ler o Recibo",
+            ct);
+        if (error is IANaoConfiguradaException)
+            return (null, ReciboMensagens.NotConfiguredReply);
 
-                logger.LogWarning(ex, "Falha ao ler o Recibo (tentativa {Attempt} de {Max})", attempt, Retentativa.MaxAttempts);
-                await Task.Delay(retryDelay ?? Retentativa.DefaultDelay, ct);
-            }
-        }
+        if (leitura is null)
+            return (null, ReciboMensagens.ReadFailedReply);
+
+        return leitura.Legivel ? (leitura, null) : (null, ReciboMensagens.Ilegivel(leitura.Motivo));
     }
 
     /// <summary>O toque num botão da prévia do Recibo. Sem Confirmação (já usada, expirada ou perdida num reinício), nada é gravado.</summary>

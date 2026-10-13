@@ -12,6 +12,12 @@ public sealed record ConfirmacaoDeRecibo(
     DateTimeOffset CriadaEm, TipoDeLista Tipo, long ListaCriadaEm, string Anexo, IReadOnlyList<string> Pendentes, LeituraDoRecibo Leitura) : Confirmacao(CriadaEm);
 
 /// <summary>
+/// O que o Marvim entendeu de uma mensagem de voz, à espera do Confirmar: a data da mensagem (a Nota usa a data dela), a fala que a prévia
+/// mostrou (com as correções encadeadas, se houve) e a intenção já efetiva, a que será gravada.
+/// </summary>
+public sealed record ConfirmacaoDeVoz(DateTimeOffset CriadaEm, DateTime MessageDateUtc, string Fala, Intencao Intencao) : Confirmacao(CriadaEm);
+
+/// <summary>
 /// Guarda as Confirmações em memória (ADR 0003), pelo id da mensagem do usuário que as originou. Não sobrevivem a um reinício e expiram
 /// depois de <see cref="Validade"/>: um toque num botão sem Confirmação não grava nada. Seguro entre threads.
 /// </summary>

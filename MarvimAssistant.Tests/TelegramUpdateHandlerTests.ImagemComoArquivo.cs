@@ -94,17 +94,16 @@ public sealed partial class TelegramUpdateHandlerTests
     {
         var reply = await SendDocument(fileName, mimeType, "legenda");
 
-        Assert.Equal(Resposta.Texto("Por enquanto só aceito texto e imagens"), reply);
+        Assert.Equal(Resposta.Texto("Por enquanto só aceito texto, imagens e mensagens de voz"), reply);
         Assert.Empty(InboxFiles());
         Assert.Empty(AnexoFiles());
         Assert.Empty(_arquivos.Downloads);
     }
 
     [Fact]
-    public async Task Video_voz_sticker_audio_nota_de_video_e_animacao_continuam_recusados_com_o_texto_novo()
+    public async Task Video_sticker_audio_nota_de_video_e_animacao_continuam_recusados_com_o_texto_novo()
     {
         var video = NonTextUpdate(m => m.Video = new Video { FileId = "v", FileUniqueId = "uv", Width = 1, Height = 1, Duration = 1 });
-        var voice = NonTextUpdate(m => m.Voice = new Voice { FileId = "f", FileUniqueId = "u", Duration = 1 });
         var sticker = NonTextUpdate(m => m.Sticker = AnySticker());
 
         var audio = NonTextUpdate(m => m.Audio = new Audio { FileId = "a", FileUniqueId = "ua", Duration = 1 });
@@ -116,8 +115,8 @@ public sealed partial class TelegramUpdateHandlerTests
             m.Document = new Document { FileId = "an", FileUniqueId = "uan", MimeType = "video/mp4" };
         });
 
-        foreach (var update in new[] { video, voice, sticker, audio, videoNote, animation })
-            Assert.Equal(Resposta.Texto("Por enquanto só aceito texto e imagens"), await _handler.HandleAsync(update, CancellationToken.None));
+        foreach (var update in new[] { video, sticker, audio, videoNote, animation })
+            Assert.Equal(Resposta.Texto("Por enquanto só aceito texto, imagens e mensagens de voz"), await _handler.HandleAsync(update, CancellationToken.None));
 
         Assert.Empty(InboxFiles());
         Assert.Empty(_arquivos.Downloads);

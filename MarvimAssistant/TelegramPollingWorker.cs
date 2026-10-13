@@ -97,6 +97,20 @@ public sealed class TelegramPollingWorker(
                 logger.LogWarning("Edição descartada no update {UpdateId}: não há mensagem acessível para editar", update.Id);
         }
 
+        // A prévia que o usuário acabou de corrigir respondendo a ela. É de melhor esforço (a mensagem pode ser antiga demais ou ter
+        // sido apagada) e vem antes dos envios, para a nova prévia aparecer depois do "Corrigido abaixo".
+        if (reply.EdicaoDeOutra is { } other && update.Message is { } incoming)
+        {
+            try
+            {
+                await bot.EditMessageText(incoming.Chat.Id, other.MessageId, other.Texto, cancellationToken: ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Não foi possível editar a mensagem {MessageId} no update {UpdateId}", other.MessageId, update.Id);
+            }
+        }
+
         var sends = new[] { reply.Envio, reply.SegundoEnvio }.OfType<EnvioDeTexto>().ToList();
         if (sends.Count > 0)
         {

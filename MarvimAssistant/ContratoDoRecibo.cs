@@ -88,7 +88,7 @@ public static partial class ContratoDoRecibo
     /// <exception cref="RespostaDaIAInvalidaException">A resposta não segue o contrato.</exception>
     public static LeituraDoRecibo Ler(string resposta, int quantidadeDePendentes)
     {
-        using var document = Parse(resposta);
+        using var document = JsonDaIA.Parse(resposta, Contrato);
         var root = document.RootElement;
 
         if (!root.TryGetProperty("legivel", out var legivelElement) || legivelElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
@@ -147,26 +147,6 @@ public static partial class ContratoDoRecibo
         return (nome, valor, item);
     }
 
-    /// <summary>O objeto JSON da resposta: do primeiro <c>{</c> ao último <c>}</c>, o que tira cercas de markdown e texto em volta.</summary>
-    private static JsonDocument Parse(string resposta)
-    {
-        var start = resposta.IndexOf('{');
-        var end = resposta.LastIndexOf('}');
-        if (start < 0 || end < start)
-            throw Invalida("não há um objeto JSON na resposta");
-
-        try
-        {
-            return JsonDocument.Parse(
-                resposta[start..(end + 1)],
-                new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-        }
-        catch (JsonException ex)
-        {
-            throw Invalida($"JSON malformado ({ex.Message})", ex);
-        }
-    }
-
     /// <summary>Um texto opcional: ausente ou nulo é null; de outro tipo é um erro do contrato.</summary>
     private static string? Optional(JsonElement parent, string name, int? linha = null)
     {
@@ -199,8 +179,10 @@ public static partial class ContratoDoRecibo
 
     private static string Collapse(string? text) => text is null ? "" : Spaces().Replace(text, " ").Trim();
 
+    private const string Contrato = "do recibo";
+
     private static RespostaDaIAInvalidaException Invalida(string detail, Exception? inner = null) =>
-        new($"Resposta fora do contrato do recibo: {detail}", inner);
+        JsonDaIA.Invalida(Contrato, detail, inner);
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Spaces();

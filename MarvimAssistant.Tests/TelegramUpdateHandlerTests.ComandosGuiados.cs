@@ -145,7 +145,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await _handler.HandleAsync(update, CancellationToken.None);
 
-        Assert.Equal(Resposta.Texto("Por enquanto só aceito texto e imagens"), reply);
+        Assert.Equal(Resposta.Texto("Por enquanto só aceito texto, imagens e mensagens de voz"), reply);
         Assert.False(Directory.Exists(LembretesFolder));
     }
 
