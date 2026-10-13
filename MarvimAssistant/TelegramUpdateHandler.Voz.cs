@@ -62,25 +62,29 @@ public sealed partial class TelegramUpdateHandler
         var (intencao, _) = await CallAiWithRetriesAsync(
             () => _interpretacao.InterpretarAsync(novaFala, anterior?.Fala, NowInLisbon, ct), "interpretar a fala da mensagem " + message.Id, ct);
         var efetiva = EffectiveIntent(intencao, fala);
+        var horario = SpokenTime(efetiva);
 
         if (anterior?.ConfirmacaoMessageId is { } antiga)
             _confirmacoes.Remover(antiga);
 
-        _confirmacoes.Guardar(message.Id, new ConfirmacaoDeVoz(timeProvider.GetUtcNow(), message.Date, fala, efetiva));
-        var visao = VozMensagens.Previa(fala, DescribeAction(efetiva), interpretacaoFalhou: intencao is null, message.Id);
+        _confirmacoes.Guardar(message.Id, new ConfirmacaoDeVoz(timeProvider.GetUtcNow(), message.Date, fala, efetiva, horario));
+        var visao = SpeechPreview(fala, efetiva, horario, interpretacaoFalhou: intencao is null, message.Id);
         return new Resposta(
             Envio: new EnvioDeTexto(visao.Texto, visao.Teclado),
             EdicaoDeOutra: anterior is null ? null : new EdicaoDeOutraMensagem(anterior.PreviewMessageId, VozMensagens.CorrectedText));
     }
 
     /// <summary>
-    /// O que de fato será proposto: a Nota com o texto, ou as compras com ao menos um Item. Falhou a interpretação, ou a ação não tem
-    /// o que precisa (compras sem Itens, uma Nota sem texto), ou ainda não há destino para ela, a fala vira uma Nota com o que foi dito.
+    /// O que de fato será proposto: a Nota com o texto, as compras com ao menos um Item ou o Lembrete (sem texto, vale o que foi dito).
+    /// Falhou a interpretação, ou a ação não tem o que precisa (compras sem Itens, uma Nota sem texto), a fala vira uma Nota com o que foi dito.
     /// </summary>
     private static Intencao EffectiveIntent(Intencao? intencao, string fala)
     {
         if (intencao is { Acao: AcaoDaFala.Nota, Texto: not null })
             return intencao;
+
+        if (intencao is { Acao: AcaoDaFala.Lembrete })
+            return intencao with { Texto = string.IsNullOrWhiteSpace(intencao.Texto) ? VozMensagens.SemSeparadores(fala) : intencao.Texto };
 
         // Os Itens passam de novo pela limpeza do /compras: a porta promete uma Intenção válida, mas uma lista em branco não pode virar uma prévia vazia.
         if (intencao is { Acao: AcaoDaFala.Compras } && ChecklistDeCompras.Split(string.Join('\n', intencao.Itens)) is { Count: > 0 } itens)
@@ -89,8 +93,18 @@ public sealed partial class TelegramUpdateHandler
         return new Intencao(AcaoDaFala.Nota, [], TipoDeLista.Semana, VozMensagens.SemSeparadores(fala));
     }
 
-    private IReadOnlyList<string> DescribeAction(Intencao intencao)
+    /// <summary>O horário de um Lembrete falado, resolvido agora (uma vez só, na prévia); null para as outras ações.</summary>
+    private HorarioResolvido? SpokenTime(Intencao intencao) =>
+        intencao.Acao == AcaoDaFala.Lembrete ? HorarioFalado.Resolver(intencao.Quando, intencao.Periodo, NowInLisbon) : null;
+
+    private VisaoDaVoz SpeechPreview(string fala, Intencao intencao, HorarioResolvido? horario, bool interpretacaoFalhou, int messageId) =>
+        VozMensagens.Previa(fala, DescribeAction(intencao, horario), interpretacaoFalhou, messageId, semHorario: horario is { Ok: false });
+
+    private IReadOnlyList<string> DescribeAction(Intencao intencao, HorarioResolvido? horario)
     {
+        if (intencao.Acao == AcaoDaFala.Lembrete)
+            return VozMensagens.AcaoDeLembrete(intencao.Texto ?? "", horario!);
+
         if (intencao.Acao == AcaoDaFala.Compras)
             return VozMensagens.AcaoDeCompras(intencao.Lista, intencao.Itens);
 
@@ -107,12 +121,97 @@ public sealed partial class TelegramUpdateHandler
         if (!botao.Confirmar)
         {
             _confirmacoes.Remover(botao.MessageId);
+            if (confirmacao.Intencao.Acao == AcaoDaFala.Lembrete)
+                await DropOrphanReminderAsync(botao.MessageId, ct);
+
             return new Resposta(Edicao: new EdicaoDeMensagem(ReciboMensagens.DiscardedText), Callback: new RespostaDeCallback());
         }
 
-        return confirmacao.Intencao.Acao == AcaoDaFala.Compras
-            ? await AddSpokenShoppingAsync(botao.MessageId, confirmacao.Intencao, ct)
-            : await SaveSpeechNoteAsync(botao.MessageId, confirmacao, ct);
+        return confirmacao.Intencao.Acao switch
+        {
+            AcaoDaFala.Compras => await AddSpokenShoppingAsync(botao.MessageId, confirmacao.Intencao, ct),
+            AcaoDaFala.Lembrete => await ScheduleSpokenReminderAsync(botao.MessageId, confirmacao, ct),
+            _ => await SaveSpeechNoteAsync(botao.MessageId, confirmacao, ct),
+        };
+    }
+
+    /// <summary>
+    /// Cria o Lembrete da voz já <see cref="LembreteStatus.Pendente"/> no horário que a prévia mostrou, e fecha a prévia com a confirmação
+    /// de sempre e o botão Cancelar. O Lembrete nunca fica aguardando horário: se o horário passou entre a prévia e o toque, nada é
+    /// gravado e a prévia vira a de "sem horário", para o usuário corrigir. Se a gravação falhar, a Confirmação continua.
+    /// </summary>
+    private async Task<Resposta> ScheduleSpokenReminderAsync(int messageId, ConfirmacaoDeVoz confirmacao, CancellationToken ct)
+    {
+        if (confirmacao.Horario is not { Horario: { } remindAt })
+            return Toast(confirmacao.Horario?.Motivo ?? HorarioFalado.SemHorario);
+
+        if (remindAt <= NowInLisbon)
+            return TimePassed(messageId, confirmacao);
+
+        Lembrete? lembrete;
+        try
+        {
+            lembrete = await lembretes.CreateOrGetAsync(messageId, confirmacao.MessageDateUtc, confirmacao.Intencao.Texto ?? "", ct);
+        }
+        catch (Exception ex) when (VaultFiles.IsFileSystemError(ex))
+        {
+            logger.LogError(ex, "Não foi possível salvar o Lembrete da mensagem de voz {MessageId}", messageId);
+            return Toast(ReminderSaveFailedReply);
+        }
+
+        switch (lembrete)
+        {
+            case null:
+                return Toast(ReminderSaveFailedReply);
+            case { Status: LembreteStatus.Pendente, RemindAt: { } already }:
+                // Uma tentativa anterior já agendou e a resposta se perdeu: vale o que está no arquivo.
+                remindAt = already;
+                break;
+            case { Status: not LembreteStatus.AguardandoHorario }:
+                return Toast(ReminderAlreadyScheduledReply);
+            default:
+                switch (await TryScheduleAsync(messageId, remindAt, ct))
+                {
+                    case null:
+                        return Toast(ReminderSaveFailedReply);
+                    case ResultadoDoAgendamento.HorarioPassou:
+                        return TimePassed(messageId, confirmacao);
+                    case ResultadoDoAgendamento.NaoEncontrado:
+                        return Toast(ReminderNotFoundReply);
+                }
+
+                break;
+        }
+
+        _confirmacoes.Remover(messageId);
+        return new Resposta(
+            Edicao: new EdicaoDeMensagem(LembreteMensagens.Agendado(remindAt), LembreteMensagens.CancelarButton(messageId)),
+            Callback: new RespostaDeCallback());
+    }
+
+    /// <summary>O horário da prévia passou antes do Confirmar: a prévia é refeita sem o Confirmar (só Descartar, ou responder com outro horário).</summary>
+    private Resposta TimePassed(int messageId, ConfirmacaoDeVoz confirmacao)
+    {
+        var passou = new HorarioResolvido(null, HorarioFalado.JaPassou);
+        _confirmacoes.Guardar(messageId, confirmacao with { Horario = passou });
+        var visao = SpeechPreview(confirmacao.Fala, confirmacao.Intencao, passou, interpretacaoFalhou: false, messageId);
+        return new Resposta(Edicao: new EdicaoDeMensagem(visao.Texto, visao.Teclado), Callback: new RespostaDeCallback(TimeAlreadyPassedReply));
+    }
+
+    /// <summary>
+    /// Descartar um Lembrete falado cancela o que uma tentativa de Confirmar que falhou possa ter deixado aguardando horário no Vault.
+    /// De melhor esforço: o normal é não haver nada.
+    /// </summary>
+    private async Task DropOrphanReminderAsync(int messageId, CancellationToken ct)
+    {
+        try
+        {
+            await lembretes.CancelAsync(messageId, ct);
+        }
+        catch (Exception ex) when (VaultFiles.IsFileSystemError(ex))
+        {
+            logger.LogWarning(ex, "Não foi possível cancelar o Lembrete descartado da mensagem de voz {MessageId}", messageId);
+        }
     }
 
     /// <summary>

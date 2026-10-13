@@ -13,9 +13,12 @@ public sealed record ConfirmacaoDeRecibo(
 
 /// <summary>
 /// O que o Marvim entendeu de uma mensagem de voz, à espera do Confirmar: a data da mensagem (a Nota usa a data dela), a fala que a prévia
-/// mostrou (com as correções encadeadas, se houve) e a intenção já efetiva, a que será gravada.
+/// mostrou (com as correções encadeadas, se houve) e a intenção já efetiva, a que será gravada. Num Lembrete, <paramref name="Horario"/> é o
+/// horário resolvido uma vez, na prévia: o que o usuário viu é o que vale no Confirmar (senão "às 15h" que passou nesse meio tempo viraria
+/// amanhã sem aviso).
 /// </summary>
-public sealed record ConfirmacaoDeVoz(DateTimeOffset CriadaEm, DateTime MessageDateUtc, string Fala, Intencao Intencao) : Confirmacao(CriadaEm);
+public sealed record ConfirmacaoDeVoz(
+    DateTimeOffset CriadaEm, DateTime MessageDateUtc, string Fala, Intencao Intencao, HorarioResolvido? Horario = null) : Confirmacao(CriadaEm);
 
 /// <summary>
 /// Guarda as Confirmações em memória (ADR 0003), pelo id da mensagem do usuário que as originou. Não sobrevivem a um reinício e expiram

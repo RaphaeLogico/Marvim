@@ -30,6 +30,12 @@ public static partial class VozMensagens
     public const string UnderstandFailedReply = "❌ Não consegui entender o áudio. Manda outro ou escreve";
     public const string DownloadFailedReply = "❌ Não consegui baixar o áudio, tenta de novo";
     public const string CorrectionHint = "Responda a esta mensagem com outro áudio ou texto para corrigir.";
+
+    /// <summary>O começo das duas dicas de resposta: é por ele que a prévia é reconhecida quando o usuário responde a ela.</summary>
+    public const string CorrectionHintPrefix = "Responda a esta mensagem com outro áudio ou texto";
+
+    /// <summary>A dica da prévia de um Lembrete sem horário: não há o que confirmar, só corrigir.</summary>
+    public const string TimeHint = CorrectionHintPrefix + " dizendo o dia e a hora.";
     public const string CorrectedText = "↩️ Corrigido abaixo";
     public const string FallbackWarning = "⚠️ Não consegui interpretar; proponho guardar como Nota.";
 
@@ -49,23 +55,26 @@ public static partial class VozMensagens
     /// se a interpretação falhou e como corrigir. Os botões são Confirmar e Descartar.
     /// </summary>
     /// <param name="linhasDaAcao">O que o Marvim vai fazer, já em linhas (<see cref="AcaoDeNota"/>, por exemplo).</param>
-    public static VisaoDaVoz Previa(string fala, IReadOnlyList<string> linhasDaAcao, bool interpretacaoFalhou, int messageId)
+    /// <param name="semHorario">Um Lembrete sem horário: a prévia pede o dia e a hora e só tem o Descartar, porque não há o que confirmar.</param>
+    public static VisaoDaVoz Previa(string fala, IReadOnlyList<string> linhasDaAcao, bool interpretacaoFalhou, int messageId, bool semHorario = false)
     {
         var lines = new List<string> { $"{Quote}{Cut(OneLine(fala), MaxQuoteLength)}\"" };
         lines.AddRange(linhasDaAcao);
         if (interpretacaoFalhou)
             lines.Add(FallbackWarning);
 
-        lines.Add(CorrectionHint);
+        lines.Add(semHorario ? TimeHint : CorrectionHint);
+        var discard = InlineKeyboardButton.WithCallbackData("❌ Descartar", CallbackData(DiscardAction, messageId));
         var keyboard = new InlineKeyboardMarkup(
-        [
-            [
-                InlineKeyboardButton.WithCallbackData("✅ Confirmar", CallbackData(ConfirmAction, messageId)),
-                InlineKeyboardButton.WithCallbackData("❌ Descartar", CallbackData(DiscardAction, messageId)),
-            ],
-        ]);
+            semHorario
+                ? [[discard]]
+                : [[InlineKeyboardButton.WithCallbackData("✅ Confirmar", CallbackData(ConfirmAction, messageId)), discard]]);
         return new VisaoDaVoz(string.Join('\n', lines), keyboard);
     }
+
+    /// <summary>A linha da prévia de um Lembrete: o que lembrar e quando, ou por que não há horário.</summary>
+    public static IReadOnlyList<string> AcaoDeLembrete(string texto, HorarioResolvido horario) =>
+        [$"→ ⏰ {Cut(OneLine(texto), MaxNoteLength)} · {(horario.Horario is { } remindAt ? LembreteMensagens.Quando(remindAt) : horario.Motivo)}"];
 
     /// <summary>As linhas da prévia de uma Nota: o texto (cortado se longo) e as Categorias que ele vai ter.</summary>
     public static IReadOnlyList<string> AcaoDeNota(string texto, IReadOnlyList<string> categorias)
@@ -95,7 +104,7 @@ public static partial class VozMensagens
     public static bool TryReadPreview(Message? replied, [NotNullWhen(true)] out VozRespondida? resposta)
     {
         resposta = null;
-        if (replied is not { From.IsBot: true, Text: { } text } || !text.Contains(CorrectionHint, StringComparison.Ordinal))
+        if (replied is not { From.IsBot: true, Text: { } text } || !text.Contains(CorrectionHintPrefix, StringComparison.Ordinal))
             return false;
 
         var firstLine = text.Split('\n')[0].TrimEnd('\r');
