@@ -72,17 +72,21 @@ public static class LembreteMensagens
         return $"{WeekdayNames[(int)local.DayOfWeek]} {day} às {time}";
     }
 
-    /// <summary>O horário que o botão escolhe, a partir de agora; null se a escolha não é um horário.</summary>
-    public static DateTimeOffset? HorarioDoBotao(string choice, DateTimeOffset nowInLisbon)
+    /// <summary>
+    /// O horário que o botão escolhe; null se a escolha não é um horário. Os de "+15m" contam a partir do toque; "Hoje 20:00"
+    /// e "Amanhã 09:00" contam a partir do dia em que o teclado foi enviado, para um teclado velho não escolher outro dia
+    /// (tocado tarde demais, o horário fica no passado e o usuário ouve que ele já passou).
+    /// </summary>
+    public static DateTimeOffset? HorarioDoBotao(string choice, DateTimeOffset nowInLisbon, DateTimeOffset keyboardSentInLisbon)
     {
-        var today = DateOnly.FromDateTime(nowInLisbon.DateTime);
+        var keyboardDay = DateOnly.FromDateTime(keyboardSentInLisbon.DateTime);
         return choice switch
         {
             In15Minutes => FusoLisboa.ToLisbon(nowInLisbon.AddMinutes(15)),
             In30Minutes => FusoLisboa.ToLisbon(nowInLisbon.AddMinutes(30)),
             In1Hour => FusoLisboa.ToLisbon(nowInLisbon.AddHours(1)),
-            TodayAtEight => FusoLisboa.At(today, EightPm),
-            TomorrowAtNine => FusoLisboa.At(today.AddDays(1), NineAm),
+            TodayAtEight => FusoLisboa.At(keyboardDay, EightPm),
+            TomorrowAtNine => FusoLisboa.At(keyboardDay.AddDays(1), NineAm),
             _ => null,
         };
     }

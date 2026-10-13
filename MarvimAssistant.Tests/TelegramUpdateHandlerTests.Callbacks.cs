@@ -1,10 +1,11 @@
 using Telegram.Bot.Types;
+using Telegram.Bot.Types.Enums;
 
 namespace MarvimAssistant.Tests;
 
 public sealed partial class TelegramUpdateHandlerTests
 {
-    private static Update CallbackUpdate(long fromUserId = AllowedUserId, string data = "qualquer:coisa") => new()
+    private static Update CallbackUpdate(long fromUserId = AllowedUserId, string data = "qualquer:coisa", Message? message = null) => new()
     {
         Id = 2,
         CallbackQuery = new CallbackQuery
@@ -13,7 +14,17 @@ public sealed partial class TelegramUpdateHandlerTests
             Data = data,
             From = new User { Id = fromUserId, FirstName = "Rapha" },
             ChatInstance = "ci",
+            Message = message,
         },
+    };
+
+    /// <summary>A mensagem do bot em que estavam os botões, enviada no instante dado (é o que o Telegram manda junto do toque).</summary>
+    private static Message BotMessageSentAt(DateTimeOffset sentAt) => new()
+    {
+        Id = 77,
+        Date = sentAt.UtcDateTime,
+        From = new User { Id = 777, IsBot = true, FirstName = "Marvim" },
+        Chat = new Chat { Id = AllowedUserId, Type = ChatType.Private },
     };
 
     [Fact]

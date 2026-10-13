@@ -129,7 +129,10 @@ public sealed class TelegramUpdateHandler(
             if (choice == LembreteMensagens.Cancel)
                 return await CancelReminderAsync(messageId, ct);
 
-            var remindAt = LembreteMensagens.HorarioDoBotao(choice, NowInLisbon);
+            // A data da mensagem dos botões é quando o teclado foi enviado. Uma mensagem antiga demais chega com a data zero
+            // (1970), e sem mensagem o dia é desconhecido: nos dois casos "Hoje" e "Amanhã" ficam no passado.
+            var keyboardSentAt = FusoLisboa.ToLisbon(callback.Message?.Date ?? DateTime.UnixEpoch);
+            var remindAt = LembreteMensagens.HorarioDoBotao(choice, NowInLisbon, keyboardSentAt);
             if (remindAt is not null)
                 return await ScheduleReminderAsync(messageId, remindAt.Value, ct);
         }
@@ -555,7 +558,7 @@ public sealed class TelegramUpdateHandler(
         if (text.Length == 0)
             return new Resposta(Envio: PerguntasGuiadas.DoLembrete());
 
-        Lembrete lembrete;
+        Lembrete? lembrete;
         try
         {
             lembrete = await lembretes.CreateOrGetAsync(message.Id, message.Date, text, ct);
@@ -574,6 +577,7 @@ public sealed class TelegramUpdateHandler(
                     SegundoEnvio: PickerOffer(lembrete.MessageId)),
             { Status: LembreteStatus.Pendente, RemindAt: { } remindAt } =>
                 new Resposta(Envio: new EnvioDeTexto(LembreteMensagens.Agendado(remindAt), LembreteMensagens.CancelarButton(lembrete.MessageId))),
+            // Já enviado, cancelado ou falhou, ou o arquivo foi editado à mão para um frontmatter inválido (null): nada a dizer.
             _ => Resposta.Nenhuma,
         };
     }

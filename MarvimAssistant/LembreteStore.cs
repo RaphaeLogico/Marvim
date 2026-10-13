@@ -39,9 +39,10 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
 
     /// <summary>
     /// Grava um Lembrete <see cref="LembreteStatus.AguardandoHorario"/> para a mensagem, ou devolve o que já existe
-    /// para ela (uma mensagem reprocessada depois de uma queda não gera um segundo Lembrete).
+    /// para ela (uma mensagem reprocessada depois de uma queda não gera um segundo Lembrete). Devolve null se o arquivo
+    /// da mensagem existe mas tem o frontmatter inválido (editado à mão): ele segue ignorado, e não ganha uma duplicata.
     /// </summary>
-    public async Task<Lembrete> CreateOrGetAsync(int messageId, DateTime utcDate, string text, CancellationToken ct)
+    public async Task<Lembrete?> CreateOrGetAsync(int messageId, DateTime utcDate, string text, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
@@ -50,8 +51,11 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
                 throw new DirectoryNotFoundException($"Vault não encontrado: {vaultPath}");
 
             var folder = Directory.CreateDirectory(Path.Combine(vaultPath, VaultFiles.LembretesFolder)).FullName;
-            if (FindIn(folder, messageId) is { } existing)
+            if (FindIn(folder, messageId, out var invalidExists) is { } existing)
                 return existing;
+
+            if (invalidExists)
+                return null;
 
             var created = FusoLisboa.ToLisbon(utcDate);
             var title = NotaComposer.TitleFrom(text);
@@ -78,7 +82,7 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
         try
         {
             var folder = Path.Combine(vaultPath, VaultFiles.LembretesFolder);
-            if (!Directory.Exists(folder) || FindIn(folder, messageId) is not { } lembrete)
+            if (!Directory.Exists(folder) || FindIn(folder, messageId, out _) is not { } lembrete)
                 return ResultadoDoAgendamento.NaoEncontrado;
 
             if (lembrete.Status != LembreteStatus.AguardandoHorario)
@@ -110,7 +114,7 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
         try
         {
             var folder = Path.Combine(vaultPath, VaultFiles.LembretesFolder);
-            if (!Directory.Exists(folder) || FindIn(folder, messageId) is not { } lembrete)
+            if (!Directory.Exists(folder) || FindIn(folder, messageId, out _) is not { } lembrete)
                 return ResultadoDoCancelamento.NaoEncontrado;
 
             switch (lembrete.Status)
@@ -246,16 +250,24 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
     /// Procura na pasta o Lembrete da mensagem. Arquivos com frontmatter inválido são ignorados, com aviso. Um arquivo
     /// que não pôde ser lido (o Obsidian pode estar segurando-o) também, mas, se o Lembrete não aparece entre os outros,
     /// a busca falha em vez de dizer "não existe": ele pode ser justamente o arquivo ilegível, e criar outro duplicaria.
+    /// <paramref name="invalidExists"/> diz se há um arquivo da mensagem com o resto do frontmatter inválido.
     /// </summary>
-    private Lembrete? FindIn(string folder, int messageId)
+    private Lembrete? FindIn(string folder, int messageId, out bool invalidExists)
     {
+        invalidExists = false;
         Exception? unreadable = null;
         foreach (var file in Directory.EnumerateFiles(folder, "*.md"))
         {
             try
             {
-                if (TryRead(file) is { } lembrete && lembrete.MessageId == messageId)
-                    return lembrete;
+                var lembrete = Read(file, out var fileMessageId);
+                if (fileMessageId == messageId)
+                {
+                    if (lembrete is not null)
+                        return lembrete;
+
+                    invalidExists = true;
+                }
             }
             catch (Exception ex) when (VaultFiles.IsFileSystemError(ex))
             {
@@ -270,15 +282,24 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
         return null;
     }
 
-    private Lembrete? TryRead(string file)
+    private Lembrete? TryRead(string file) => Read(file, out _);
+
+    /// <summary>
+    /// Lê o Lembrete do arquivo; null se não é um Lembrete do Marvim ou se o frontmatter é inválido. <paramref name="fileMessageId"/>
+    /// sai preenchido sempre que o arquivo tem um <c>telegram_message_id</c>, mesmo com o resto inválido.
+    /// </summary>
+    private Lembrete? Read(string file, out int? fileMessageId)
     {
+        fileMessageId = null;
         if (VaultFiles.ParseFrontmatter(File.ReadAllText(file)) is not { } parts)
             return null; // Não começa com frontmatter: nota qualquer na pasta.
 
         var (properties, body) = parts;
 
-        if (!properties.TryGetValue(MessageIdKey, out var rawId) || !int.TryParse(rawId, CultureInfo.InvariantCulture, out var messageId))
+        if (!properties.TryGetValue(MessageIdKey, out var rawId) || !int.TryParse(rawId, CultureInfo.InvariantCulture, out var id))
             return null; // Não é um Lembrete do Marvim: nota qualquer na pasta.
+
+        fileMessageId = id;
 
         if (!properties.TryGetValue(StatusKey, out var rawStatus) || !LembreteStatusText.TryParse(rawStatus, out var status))
         {
@@ -316,7 +337,7 @@ public sealed class LembreteStore(string vaultPath, ILogger logger)
                 logger.LogWarning("proxima_tentativa ignorada, inválida em {File}: {NextAttempt}", file, rawNextAttempt);
         }
 
-        return new Lembrete(messageId, status, remindAt, file, body, attempts, nextAttempt);
+        return new Lembrete(id, status, remindAt, file, body, attempts, nextAttempt);
     }
 
     /// <summary>

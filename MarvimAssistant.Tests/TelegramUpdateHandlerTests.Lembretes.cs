@@ -1,4 +1,7 @@
 using System.Globalization;
+using System.Text.Json;
+using Telegram.Bot;
+using Telegram.Bot.Types;
 using Telegram.Bot.Types.ReplyMarkups;
 
 namespace MarvimAssistant.Tests;
@@ -22,10 +25,21 @@ public sealed partial class TelegramUpdateHandlerTests
     private Task<Resposta> CreateLembrete(string text = "Ligar pro banco", int messageId = 1234) =>
         _handler.HandleAsync(TextUpdate($"/lembrete {text}", messageId: messageId), CancellationToken.None);
 
-    private Task<Resposta> Tap(string choice, int messageId = 1234) =>
-        _handler.HandleAsync(CallbackUpdate(data: $"lem:{messageId}:{choice}"), CancellationToken.None);
+    /// <summary>Toca num botão de Lembrete. Sem <paramref name="keyboardSentAt"/>, o teclado acabou de ser enviado (no relógio atual).</summary>
+    private Task<Resposta> Tap(string choice, int messageId = 1234, string? keyboardSentAt = null) =>
+        _handler.HandleAsync(
+            CallbackUpdate(
+                data: $"lem:{messageId}:{choice}",
+                message: BotMessageSentAt(keyboardSentAt is null ? _clock.GetUtcNow() : DateTimeOffset.Parse(keyboardSentAt, CultureInfo.InvariantCulture))),
+            CancellationToken.None);
 
     private void SetClock(string utc) => _clock.SetUtcNow(DateTimeOffset.Parse(utc, CultureInfo.InvariantCulture));
+
+    private static readonly Resposta TimeAlreadyPassed = new(Callback: new RespostaDeCallback("Esse horário já passou"));
+
+    /// <summary>Edita o Lembrete à mão como o usuário no Obsidian: troca um trecho do arquivo por outro.</summary>
+    private static async Task EditLembrete(string path, string from, string to) =>
+        await File.WriteAllTextAsync(path, (await File.ReadAllTextAsync(path)).Replace(from, to));
 
     [Fact]
     public async Task Lembrete_e_gravado_aguardando_horario_e_oferece_os_horarios()
@@ -118,7 +132,91 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await Tap("hoje");
 
-        Assert.Equal(new Resposta(Callback: new RespostaDeCallback("Esse horário já passou")), reply);
+        Assert.Equal(TimeAlreadyPassed, reply);
+        Assert.Contains("\nstatus: aguardando_horario\n", SoleLembreteContent());
+    }
+
+    [Fact]
+    public async Task Hoje_20h_de_um_teclado_de_ontem_avisa_e_nao_agenda_para_hoje()
+    {
+        await CreateLembrete();
+        SetClock("2026-10-09T09:00:00Z"); // sex 10:00 em Lisboa; o teclado é de qui 14:32
+
+        var reply = await Tap("hoje", keyboardSentAt: "2026-10-08T13:32:05Z");
+
+        Assert.Equal(TimeAlreadyPassed, reply);
+        Assert.Contains("\nstatus: aguardando_horario\n", SoleLembreteContent());
+    }
+
+    [Fact]
+    public async Task Amanha_9h_de_um_teclado_de_ontem_a_noite_agenda_para_o_dia_seguinte_ao_teclado()
+    {
+        SetClock("2026-10-08T21:00:00Z"); // qui 22:00 em Lisboa
+        await CreateLembrete();
+        SetClock("2026-10-09T07:00:00Z"); // sex 08:00 em Lisboa
+
+        var reply = await Tap("amanha", keyboardSentAt: "2026-10-08T21:00:00Z");
+
+        Assert.Equal("⏰ Lembrete agendado para sex 09/10 às 09:00", reply.Edicao!.Texto);
+        Assert.Contains("\nremind_at: 2026-10-09T09:00:00+01:00\n", SoleLembreteContent());
+    }
+
+    [Fact]
+    public async Task Amanha_9h_de_um_teclado_de_ontem_tocado_depois_das_9h_avisa_e_nao_agenda()
+    {
+        await CreateLembrete();
+        SetClock("2026-10-09T09:00:00Z"); // sex 10:00 em Lisboa; o teclado é de qui 14:32
+
+        var reply = await Tap("amanha", keyboardSentAt: "2026-10-08T13:32:05Z");
+
+        Assert.Equal(TimeAlreadyPassed, reply);
+        Assert.Contains("\nstatus: aguardando_horario\n", SoleLembreteContent());
+    }
+
+    [Fact]
+    public async Task Mais_15_minutos_de_um_teclado_velho_conta_a_partir_do_toque()
+    {
+        await CreateLembrete();
+        SetClock("2026-10-09T09:00:00Z"); // sex 10:00 em Lisboa; o teclado é de qui 14:32
+
+        var reply = await Tap("+15m", keyboardSentAt: "2026-10-08T13:32:05Z");
+
+        Assert.Equal("⏰ Lembrete agendado para sex 09/10 às 10:15", reply.Edicao!.Texto);
+    }
+
+    [Theory]
+    [InlineData("hoje")]
+    [InlineData("amanha")]
+    public async Task Hoje_ou_amanha_numa_mensagem_que_o_Telegram_nao_mostra_mais_avisa_e_nao_agenda(string choice)
+    {
+        await CreateLembrete();
+        // O JSON que a Bot API manda para uma mensagem antiga demais (InaccessibleMessage): sem conteúdo e com "date": 0.
+        var update = JsonSerializer.Deserialize<Update>(
+            $$"""
+            {"update_id": 2, "callback_query": {"id": "cb-1", "from": {"id": {{AllowedUserId}}, "is_bot": false, "first_name": "Rapha"},
+             "message": {"chat": {"id": {{AllowedUserId}}, "type": "private"}, "message_id": 77, "date": 0},
+             "chat_instance": "ci", "data": "lem:1234:{{choice}}"
+            }
+            }
+            """,
+            JsonBotAPI.Options)!;
+
+        var reply = await _handler.HandleAsync(update, CancellationToken.None);
+
+        Assert.Equal(TimeAlreadyPassed, reply);
+        Assert.Contains("\nstatus: aguardando_horario\n", SoleLembreteContent());
+    }
+
+    [Theory]
+    [InlineData("hoje")]
+    [InlineData("amanha")]
+    public async Task Hoje_ou_amanha_num_toque_sem_a_mensagem_dos_botoes_avisa_e_nao_agenda(string choice)
+    {
+        await CreateLembrete();
+
+        var reply = await _handler.HandleAsync(CallbackUpdate(data: $"lem:1234:{choice}", message: null), CancellationToken.None);
+
+        Assert.Equal(TimeAlreadyPassed, reply);
         Assert.Contains("\nstatus: aguardando_horario\n", SoleLembreteContent());
     }
 
@@ -241,7 +339,7 @@ public sealed partial class TelegramUpdateHandlerTests
 
         var reply = await Tap("hoje");
 
-        Assert.Equal(new Resposta(Callback: new RespostaDeCallback("Esse horário já passou")), reply);
+        Assert.Equal(TimeAlreadyPassed, reply);
     }
 
     [Fact]
@@ -270,6 +368,36 @@ public sealed partial class TelegramUpdateHandlerTests
 
         Assert.Equal(Resposta.Nenhuma, again);
         Assert.Single(LembreteFiles());
+    }
+
+    [Theory]
+    [InlineData("status: aguardando_horario", "status: xyz")]
+    [InlineData("status: aguardando_horario", "status:")]
+    [InlineData("remind_at:\n", "remind_at: amanhã cedo\n")]
+    public async Task Lembrete_reprocessado_com_frontmatter_invalido_nao_cria_outro_e_nao_responde(string from, string to)
+    {
+        await CreateLembrete();
+        var path = SoleLembretePath();
+        await EditLembrete(path, from, to);
+        var edited = await File.ReadAllTextAsync(path);
+
+        var again = await CreateLembrete();
+
+        Assert.Equal(Resposta.Nenhuma, again);
+        Assert.Single(LembreteFiles());
+        Assert.Equal(edited, await File.ReadAllTextAsync(path));
+    }
+
+    [Fact]
+    public async Task Lembrete_invalido_de_outra_mensagem_nao_impede_criar_um_novo()
+    {
+        await CreateLembrete(messageId: 1);
+        await EditLembrete(SoleLembretePath(), "status: aguardando_horario", "status: xyz");
+
+        var reply = await CreateLembrete("Pagar a luz", messageId: 2);
+
+        Assert.Equal("⏰ Quando devo te lembrar?", reply.Envio!.Texto);
+        Assert.Equal(2, LembreteFiles().Length);
     }
 
     [Fact]
