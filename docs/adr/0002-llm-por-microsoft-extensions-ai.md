@@ -28,7 +28,9 @@ As features são opcionais: sem `OPENAI_API_KEY`, o Marvim sobe normalmente e s�
 
 ## Consequências
 
-- Três pacotes novos (`Microsoft.Extensions.AI`, `Microsoft.Extensions.AI.OpenAI` e o SDK da OpenAI) e um custo por uso.
+- Um pacote novo, `Microsoft.Extensions.AI.OpenAI` 10.10.1 (traz a `Microsoft.Extensions.AI.Abstractions` e o SDK `OpenAI` 2.14.0), e um custo por uso.
 - O `ISpeechToTextClient` ainda é marcado como experimental no MEAI: o aviso de compilação fica suprimido só no adapter, e a API pode mudar numa atualização.
-- Os testes do handler usam fakes das portas. Os adapters reais ficam fora da suite automática (no máximo um teste `Explicit` rodado à mão).
+- Os testes do handler usam fakes das portas. Os adapters são testados contra clientes MEAI falsos e, no nível do SDK, contra um servidor HTTP falso (`ClienteOpenAITests`), que confere o que sai pela rede sem usar a rede. Só a qualidade da leitura e da transcrição precisa da API de verdade, em testes `[FactComIA]` que ficam pulados a não ser com `MARVIM_TESTES_COM_IA=1` (o xUnit v2 não tem `Explicit`).
+- O adaptador de transcrição da OpenAI rotula como `audio.mp3` qualquer áudio que não venha num `FileStream` (há um teste de caracterização disso). Como a mensagem de voz do Telegram é OGG/Opus, o `TranscricaoDeAudioMeai` entrega o áudio por um arquivo temporário `.ogg`, apagado ao fim.
+- As retentativas do SDK da OpenAI ficam desligadas: quem repete é a `Retentativa` do Marvim, para o prazo total ser previsível.
 - Recibos e áudios saem do computador para a OpenAI. É aceitável para um assistente pessoal, mas é uma mudança de privacidade em relação a "tudo fica no Vault".

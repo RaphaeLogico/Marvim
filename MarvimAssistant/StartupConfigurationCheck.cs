@@ -12,10 +12,12 @@ public static class StartupConfigurationCheck
     {
         TelegramOptions telegram;
         VaultOptions vault;
+        LlmOptions llm;
         try
         {
             telegram = configuration.GetSection(TelegramOptions.Section).Get<TelegramOptions>() ?? new();
             vault = configuration.GetSection(VaultOptions.Section).Get<VaultOptions>() ?? new();
+            llm = configuration.GetSection(LlmOptions.Section).Get<LlmOptions>() ?? new();
         }
         catch (InvalidOperationException ex)
         {
@@ -27,6 +29,7 @@ public static class StartupConfigurationCheck
         [
             .. new TelegramOptionsValidator().Validate(null, telegram).Failures ?? [],
             .. new VaultOptionsValidator().Validate(null, vault).Failures ?? [],
+            .. new LlmOptionsValidator().Validate(null, llm).Failures ?? [],
         ];
     }
 }

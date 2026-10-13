@@ -24,8 +24,7 @@ Concluída: 694 testes passam (49 novos em `ContratoDoReciboTests.cs`, só com s
 - **Descontos (valor negativo):** entram na soma e em `DescontosCentimos`, nunca viram Item e nunca mexem no valor do Item casado, mesmo que a IA aponte um índice. O valor `0` (brinde) é um Item.
 - **Total:** ausente, em texto, fracionário ou negativo vira "calculado" pela soma das linhas; se o total veio do Recibo e a soma diverge, `SomaDiverge` fica verdadeiro e a prévia avisa (ticket 04).
 - **Ilegível:** `legivel: false` (motivo padrão "sem motivo informado") e também um Recibo "legível" sem nenhum produto (lista vazia ou só descontos), com o motivo "nenhum produto encontrado".
-- **Nomes:** espaços e quebras de linha colapsados (um nome com `
-` quebraria a linha do checklist); nome vazio usa o `no_recibo`; os dois vazios é resposta inválida.
+- **Nomes:** espaços e quebras de linha colapsados (uma quebra de linha no nome quebraria a linha do checklist); nome vazio usa o `no_recibo`; os dois vazios é resposta inválida.
 - **Limite de valor:** acima de 10 milhões de euros em cêntimos é lixo e invalida a resposta (também evita estouro nas somas).
 - **Reaproveitado do 03:** a formatação de valor é a do `Dinheiro`.
 - **Não tratado:** o `Schema` segue o subconjunto "strict" dos provedores (todo campo obrigatório, nulos explícitos); se o adapter do ticket 01 usar `GetResponseAsync<T>`, o schema pode vir do tipo C# e este texto fica como referência testada. Um teste garante que o exemplo do contrato e o schema declaram as mesmas propriedades.

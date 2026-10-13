@@ -13,6 +13,10 @@ var envMapping = new Dictionary<string, string?>
     [$"{TelegramOptions.Section}:{nameof(TelegramOptions.AllowedUserId)}"] = Environment.GetEnvironmentVariable("TELEGRAM_ALLOWED_USER_ID"),
     [$"{TelegramOptions.Section}:{nameof(TelegramOptions.MiniAppUrl)}"] = Environment.GetEnvironmentVariable("TELEGRAM_MINIAPP_URL"),
     [$"{VaultOptions.Section}:{nameof(VaultOptions.Path)}"] = Environment.GetEnvironmentVariable("OBSIDIAN_VAULT_PATH"),
+    [$"{LlmOptions.Section}:{nameof(LlmOptions.ApiKey)}"] = Environment.GetEnvironmentVariable("OPENAI_API_KEY"),
+    [$"{LlmOptions.Section}:{nameof(LlmOptions.ModeloVisao)}"] = Environment.GetEnvironmentVariable("LLM_MODELO_VISAO"),
+    [$"{LlmOptions.Section}:{nameof(LlmOptions.ModeloTexto)}"] = Environment.GetEnvironmentVariable("LLM_MODELO_TEXTO"),
+    [$"{LlmOptions.Section}:{nameof(LlmOptions.ModeloTranscricao)}"] = Environment.GetEnvironmentVariable("LLM_MODELO_TRANSCRICAO"),
 };
 builder.Configuration.AddInMemoryCollection(envMapping.Where(kv => !string.IsNullOrWhiteSpace(kv.Value)));
 
@@ -40,6 +44,15 @@ builder.Services.AddSingleton<ITelegramBotClient>(sp =>
         }));
 
 builder.Services.AddSingleton(TimeProvider.System);
+
+// A IA (leitura de Recibos, transcrição de voz) é opcional: sem OPENAI_API_KEY o Marvim sobe e esses recursos avisam que não estão configurados.
+builder.Services.Configure<LlmOptions>(builder.Configuration.GetSection(LlmOptions.Section));
+builder.Services.AddIA(builder.Configuration.GetSection(LlmOptions.Section).Get<LlmOptions>() ?? new());
+
+builder.Services.AddSingleton<IIndicadorDeDigitacao>(sp => new TelegramIndicadorDeDigitacao(
+    sp.GetRequiredService<ITelegramBotClient>(),
+    sp.GetRequiredService<IOptions<TelegramOptions>>().Value.AllowedUserId,
+    sp.GetRequiredService<ILogger<TelegramIndicadorDeDigitacao>>()));
 
 builder.Services.AddSingleton(sp => new LembreteStore(
     sp.GetRequiredService<IOptions<VaultOptions>>().Value.Path,
