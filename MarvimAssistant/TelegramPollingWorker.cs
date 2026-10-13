@@ -12,10 +12,12 @@ namespace MarvimAssistant;
 public sealed class TelegramPollingWorker(
     ITelegramBotClient bot,
     TelegramUpdateHandler handler,
-    ILogger<TelegramPollingWorker> logger) : BackgroundService
+    ILogger<TelegramPollingWorker> logger,
+    TimeSpan? retryDelay = null) : BackgroundService
 {
     private static readonly UpdateType[] AllowedUpdates = [UpdateType.Message, UpdateType.CallbackQuery];
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
+
+    private readonly TimeSpan _retryDelay = retryDelay ?? TimeSpan.FromSeconds(5);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -32,10 +34,18 @@ public sealed class TelegramPollingWorker(
             {
                 break;
             }
+            catch (Exception ex) when (ex is RequestException and not ApiRequestException)
+            {
+                // Rede instável (timeout, conexão derrubada, PC que acordou do repouso): acontece e se resolve sozinha na tentativa
+                // seguinte, então basta uma linha, sem o stack trace.
+                logger.LogWarning("Sem resposta do Telegram ({Reason}); tentando de novo em {Delay}", ex.Message, _retryDelay);
+                await Task.Delay(_retryDelay, stoppingToken);
+                continue;
+            }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Falha ao buscar updates do Telegram; tentando de novo em {Delay}", RetryDelay);
-                await Task.Delay(RetryDelay, stoppingToken);
+                logger.LogError(ex, "Falha ao buscar updates do Telegram; tentando de novo em {Delay}", _retryDelay);
+                await Task.Delay(_retryDelay, stoppingToken);
                 continue;
             }
 

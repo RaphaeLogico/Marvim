@@ -29,8 +29,12 @@ if (failures.Count > 0)
 builder.Services.Configure<TelegramOptions>(builder.Configuration.GetSection(TelegramOptions.Section));
 builder.Services.Configure<VaultOptions>(builder.Configuration.GetSection(VaultOptions.Section));
 
+// O Long Polling espera até 30s por um update; se o Telegram não responder em 45s a conexão morreu (rede caiu, PC voltou do
+// repouso) e é melhor desistir e abrir outra do que esperar os 100s do padrão do HttpClient.
 builder.Services.AddSingleton<ITelegramBotClient>(sp =>
-    new TelegramBotClient(sp.GetRequiredService<IOptions<TelegramOptions>>().Value.BotToken));
+    new TelegramBotClient(
+        sp.GetRequiredService<IOptions<TelegramOptions>>().Value.BotToken,
+        new HttpClient(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10) }) { Timeout = TimeSpan.FromSeconds(45) }));
 
 builder.Services.AddSingleton(TimeProvider.System);
 

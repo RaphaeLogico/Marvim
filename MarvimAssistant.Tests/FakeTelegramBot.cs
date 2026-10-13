@@ -24,6 +24,9 @@ public class FakeTelegramBot : DispatchProxy
     /// <summary>Decide, para cada requisição (exceto a busca de updates), se ela lança em vez de responder.</summary>
     public Func<object, Exception?>? Failure { get; set; }
 
+    /// <summary>Falhas que as próximas buscas de updates lançam, uma por busca, antes de voltarem a entregar os updates.</summary>
+    public Queue<Exception> UpdatesFailures { get; } = new();
+
     public static (ITelegramBotClient Client, FakeTelegramBot Fake) Create(params Update[] updates)
     {
         var client = Create<ITelegramBotClient, FakeTelegramBot>();
@@ -41,6 +44,9 @@ public class FakeTelegramBot : DispatchProxy
         var responseType = targetMethod.ReturnType.GetGenericArguments()[0];
         if (request is GetUpdatesRequest)
         {
+            if (UpdatesFailures.TryDequeue(out var updatesFailure))
+                return Complete(responseType, response: null, updatesFailure);
+
             if (_batches.Count == 0)
                 Shutdown.Cancel();
 

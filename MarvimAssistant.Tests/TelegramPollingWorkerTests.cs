@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Telegram.Bot.Exceptions;
@@ -149,6 +150,66 @@ public sealed class TelegramPollingWorkerTests : IDisposable
             Tap(ArrozButton, ListMessage()));
 
         Assert.IsType<EditMessageTextRequest>(Assert.Single(requests));
+    }
+
+    /// <summary>Roda o worker com falhas na busca de updates e devolve o que ele registrou no log e o que enviou ao Telegram.</summary>
+    private async Task<(IReadOnlyList<(LogLevel Level, Exception? Exception, string Message)> Log, IReadOnlyList<object> Requests)> RunComFalhasNaBuscaAsync(
+        Exception[] failures, params Update[] updates)
+    {
+        var (client, fake) = FakeTelegramBot.Create(updates);
+        foreach (var failure in failures)
+            fake.UpdatesFailures.Enqueue(failure);
+        var handler = new TelegramUpdateHandler(
+            UserId, _vault, NullLogger<TelegramUpdateHandler>.Instance, new LembreteStore(_vault, NullLogger.Instance), new FakeArquivos(),
+            new FakeTimeProvider(new DateTimeOffset(2026, 10, 8, 13, 32, 5, TimeSpan.Zero)), TimeSpan.Zero);
+        var logger = new CapturingLogger();
+        var worker = new TelegramPollingWorker(client, handler, logger, retryDelay: TimeSpan.Zero);
+
+        await worker.StartAsync(CancellationToken.None);
+        Assert.True(await Task.Run(() => fake.Shutdown.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(10))), "O worker não terminou de entregar os updates");
+        await worker.StopAsync(CancellationToken.None);
+        return (logger.Entries, fake.Requests);
+    }
+
+    [Fact]
+    public async Task Sem_resposta_do_Telegram_o_worker_avisa_em_uma_linha_e_tenta_de_novo()
+    {
+        var timeout = new RequestException("Bot API Request timed out", new TaskCanceledException("HttpClient.Timeout"));
+
+        var (log, requests) = await RunComFalhasNaBuscaAsync([timeout, timeout], Text("/lembrete"));
+
+        // Voltou a buscar e entregou o update depois das duas falhas.
+        Assert.IsType<SendMessageRequest>(Assert.Single(requests));
+        Assert.All(log, entry =>
+        {
+            Assert.Equal(LogLevel.Warning, entry.Level);
+            Assert.Null(entry.Exception);
+            Assert.Contains("Bot API Request timed out", entry.Message);
+        });
+        Assert.Equal(2, log.Count);
+    }
+
+    [Fact]
+    public async Task Falha_que_nao_e_de_rede_na_busca_continua_sendo_erro_com_a_excecao()
+    {
+        var (log, requests) = await RunComFalhasNaBuscaAsync([new ApiRequestException("Unauthorized", 401)], Text("/lembrete"));
+
+        Assert.IsType<SendMessageRequest>(Assert.Single(requests));
+        var entry = Assert.Single(log);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        Assert.IsType<ApiRequestException>(entry.Exception);
+    }
+
+    private sealed class CapturingLogger : ILogger<TelegramPollingWorker>
+    {
+        public List<(LogLevel Level, Exception? Exception, string Message)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, exception, formatter(state, exception)));
     }
 
     [Fact]
