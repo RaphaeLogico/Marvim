@@ -22,7 +22,11 @@ public static partial class ComprasMensagens
 {
     public const string CommandName = "compras";
 
+    /// <summary>O comando <c>/lista</c>, que mostra as listas (o <c>/compras</c> sem Itens pergunta o que anotar).</summary>
+    public const string ListCommandName = "lista";
+
     public const string UsageReply = "Use /compras <itens>, /compras /mes <itens> ou /compras /feito";
+    public const string ListUsageReply = "Use /lista ou /lista /mes";
     public const string SaveFailedReply = "❌ Erro ao salvar lista";
     public const string ReadFailedReply = "❌ Erro ao ler lista";
     public const string ListChangedToast = "A lista mudou";
@@ -66,10 +70,10 @@ public static partial class ComprasMensagens
     }
 
     /// <summary>
-    /// Lê um pedido para ver a lista: nada depois de <c>/compras</c> (as duas listas, <paramref name="tipo"/> null) ou só
-    /// <c>/mes</c> (a do Mês). Qualquer outra coisa não é um pedido para ver.
+    /// Lê um pedido sem Itens: nada depois do comando (<paramref name="tipo"/> null, as duas listas) ou só <c>/mes</c> (a do Mês).
+    /// Vale para o <c>/lista</c> (mostrar) e para o <c>/compras</c> (perguntar o que anotar). Qualquer outra coisa não é um pedido sem Itens.
     /// </summary>
-    public static bool TryParseVer(string arguments, out TipoDeLista? tipo) =>
+    public static bool TryParseSemItens(string arguments, out TipoDeLista? tipo) =>
         TakeTipo(arguments, out tipo).Length == 0;
 
     /// <summary>

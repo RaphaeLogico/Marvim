@@ -21,6 +21,7 @@ public sealed class TelegramUpdateHandler(
     private const string StartCommand = "/start";
     private const string ReminderCommand = "/" + LembreteMensagens.CommandName;
     private const string ShoppingCommand = "/" + ComprasMensagens.CommandName;
+    private const string ShoppingListCommand = "/" + ComprasMensagens.ListCommandName;
     private const string ShoppingDoneCommand = "/" + ComprasMensagens.FinishCommandName;
     private const string NoteCreatedReply = "✅ Nota criada";
     private const string UnsupportedContentReply = "Por enquanto só aceito texto e imagens";
@@ -28,7 +29,7 @@ public sealed class TelegramUpdateHandler(
     private const string ImageTooBigReply = "❌ Imagem grande demais (máximo 20 MB)";
     private const long MaxImageBytes = 20L * 1024 * 1024; // o limite de download dos bots do Telegram
     private const string WelcomeReply =
-        "Marvim pronto. Mande um texto para criar uma nota, use /lembrete <texto> para agendar um lembrete ou /compras <itens> para anotar na lista de compras (e /feito quando terminar a compra)";
+        "Marvim pronto. Mande um texto para criar uma nota, use /lembrete <texto> para agendar um lembrete, /compras <itens> para anotar na lista de compras e /lista para ver as listas (e /feito quando terminar a compra)";
     private const string UnknownCommandReply = "Comando desconhecido";
     private const string SaveFailedReply = "❌ Erro ao salvar nota";
     private const string ReminderAskTimeReply = "⏰ Quando devo te lembrar?";
@@ -419,20 +420,28 @@ public sealed class TelegramUpdateHandler(
     {
         var parts = text.Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries);
         var command = parts[0].Split('@')[0];
+        var arguments = parts.Length > 1 ? parts[1] : "";
         return command switch
         {
             StartCommand => Resposta.Texto(WelcomeReply),
-            ReminderCommand => await CreateReminderAsync(message, parts.Length > 1 ? parts[1].Trim() : "", ct),
-            ShoppingCommand => await HandleShoppingAsync(parts.Length > 1 ? parts[1] : "", ct),
+            ReminderCommand => await CreateReminderAsync(message, arguments.Trim(), ct),
+            ShoppingCommand => await HandleShoppingAsync(arguments, ct),
+            ShoppingListCommand => HandleShoppingList(arguments),
             // O /feito sozinho é o /compras /feito; com mais alguma coisa, cai nas regras de uso do /compras.
-            ShoppingDoneCommand => await HandleShoppingAsync($"{ShoppingDoneCommand} {(parts.Length > 1 ? parts[1] : "")}", ct),
+            ShoppingDoneCommand => await HandleShoppingAsync($"{ShoppingDoneCommand} {arguments}", ct),
             _ => Resposta.Texto(UnknownCommandReply),
         };
     }
 
+    /// <summary>O <c>/lista</c>: mostra as duas listas ativas, ou só a do Mês com <c>/mes</c>; qualquer outra coisa responde o uso.</summary>
+    private Resposta HandleShoppingList(string arguments) =>
+        ComprasMensagens.TryParseSemItens(arguments, out var soTipo)
+            ? ShowShoppingLists(soTipo)
+            : Resposta.Texto(ComprasMensagens.ListUsageReply);
+
     /// <summary>
-    /// O <c>/compras</c>: com Itens, anota-os na Lista de Compras da Semana ou do Mês; sem nada (ou só com <c>/mes</c>), mostra a lista.
-    /// Uma lista não é uma Nota: o texto não ganha Categorias nem Hub.
+    /// O <c>/compras</c>: com Itens, anota-os na Lista de Compras da Semana ou do Mês; sem nada (ou só com <c>/mes</c>), pergunta o
+    /// que anotar. Uma lista não é uma Nota: o texto não ganha Categorias nem Hub.
     /// </summary>
     private async Task<Resposta> HandleShoppingAsync(string arguments, CancellationToken ct)
     {
@@ -442,8 +451,8 @@ public sealed class TelegramUpdateHandler(
         if (ComprasMensagens.TryParseConcluir(arguments, out var concluirTipo))
             return await ConcludeShoppingListAsync(concluirTipo, ct);
 
-        return ComprasMensagens.TryParseVer(arguments, out var only)
-            ? ShowShoppingLists(only)
+        return ComprasMensagens.TryParseSemItens(arguments, out var perguntaTipo)
+            ? new Resposta(Envio: PerguntasGuiadas.EnvioDaPerguntaDeCompras(perguntaTipo ?? TipoDeLista.Semana))
             : Resposta.Texto(ComprasMensagens.UsageReply);
     }
 
@@ -491,9 +500,9 @@ public sealed class TelegramUpdateHandler(
     }
 
     /// <summary>Mostra a lista ativa da Semana e a do Mês (ou só a do Mês), cada uma numa mensagem.</summary>
-    private Resposta ShowShoppingLists(TipoDeLista? only)
+    private Resposta ShowShoppingLists(TipoDeLista? soTipo)
     {
-        var tipos = only is { } one ? [one] : new[] { TipoDeLista.Semana, TipoDeLista.Mes };
+        var tipos = soTipo is { } one ? [one] : new[] { TipoDeLista.Semana, TipoDeLista.Mes };
         var envios = new List<EnvioDeTexto>();
         foreach (var tipo in tipos)
         {

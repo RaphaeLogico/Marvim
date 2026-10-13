@@ -13,7 +13,7 @@ public sealed partial class TelegramUpdateHandlerTests
     private const string HashCafe = "a860b858";
 
     private Task<Resposta> VerCompras(string args = "") =>
-        _handler.HandleAsync(TextUpdate($"/compras {args}".TrimEnd()), CancellationToken.None);
+        _handler.HandleAsync(TextUpdate($"/lista {args}".TrimEnd()), CancellationToken.None);
 
     private Task<Resposta> TocarItem(string lista, int index, string hash) =>
         _handler.HandleAsync(CallbackUpdate(data: $"cmp:t:{lista}:{index}:{hash}"), CancellationToken.None);
@@ -21,7 +21,7 @@ public sealed partial class TelegramUpdateHandlerTests
     // ----- Ver a lista -----
 
     [Fact]
-    public async Task Compras_sem_texto_mostra_a_Semana_e_o_Mes_com_um_botao_por_Item()
+    public async Task Lista_mostra_a_Semana_e_o_Mes_com_um_botao_por_Item()
     {
         WriteCompras(SemanaDeHoje, CabecalhoDaSemana + "- [ ] arroz\n- [x] café\n- [ ] sal\n");
         WriteCompras(MesDeHoje, CabecalhoDoMes + "- [ ] feijão\n");
@@ -47,7 +47,7 @@ public sealed partial class TelegramUpdateHandlerTests
     [InlineData("/mes")]
     [InlineData("/mês")]
     [InlineData("  /MES  ")]
-    public async Task Compras_mes_mostra_so_a_lista_do_Mes(string args)
+    public async Task Lista_mes_mostra_so_a_lista_do_Mes(string args)
     {
         WriteCompras(SemanaDeHoje, CabecalhoDaSemana + "- [ ] arroz\n");
         WriteCompras(MesDeHoje, CabecalhoDoMes + "- [ ] feijão\n");
@@ -57,6 +57,39 @@ public sealed partial class TelegramUpdateHandlerTests
         Assert.Equal("🛒 Lista do Mês (desde 08/10): 1 pendentes, 0 comprados", reply.Envio!.Texto);
         Assert.Equal([$"⬜ feijão → cmp:t:{ListaDoMes}:0:{HashFeijao}", "➕ Adicionar → cmp:a:m"], ButtonsOf(reply.Envio.Teclado));
         Assert.Null(reply.SegundoEnvio);
+    }
+
+    [Fact]
+    public async Task Lista_com_o_nome_do_bot_tambem_mostra()
+    {
+        WriteCompras(SemanaDeHoje, CabecalhoDaSemana + "- [ ] arroz\n");
+
+        var reply = await _handler.HandleAsync(TextUpdate("/lista@marvim_bot"), CancellationToken.None);
+
+        Assert.Equal("🛒 Lista da Semana (desde 08/10): 1 pendentes, 0 comprados", reply.Envio!.Texto);
+    }
+
+    [Theory]
+    [InlineData("/lista arroz")]
+    [InlineData("/lista /feito")]
+    [InlineData("/lista /xyz")]
+    [InlineData("/lista /mesa")]
+    [InlineData("/lista /mes arroz")]
+    public async Task Lista_com_outro_argumento_responde_o_uso_e_nao_grava(string text)
+    {
+        var reply = await _handler.HandleAsync(TextUpdate(text), CancellationToken.None);
+
+        Assert.Equal(Resposta.Texto("Use /lista ou /lista /mes"), reply);
+        Assert.Empty(ComprasFiles());
+        Assert.Empty(InboxFiles());
+    }
+
+    [Fact]
+    public async Task Lista_de_usuario_nao_autorizado_e_ignorada()
+    {
+        var reply = await _handler.HandleAsync(TextUpdate("/lista", fromUserId: 99), CancellationToken.None);
+
+        Assert.Equal(Resposta.Nenhuma, reply);
     }
 
     [Fact]

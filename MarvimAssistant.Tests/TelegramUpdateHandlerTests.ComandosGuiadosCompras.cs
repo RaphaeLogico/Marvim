@@ -7,6 +7,43 @@ public sealed partial class TelegramUpdateHandlerTests
     private const string PerguntaDeComprasDaSemana = "🛒 O que anoto na lista da Semana?";
     private const string PerguntaDeComprasDoMes = "🛒 O que anoto na lista do Mês?";
 
+    // ----- O /compras vazio pergunta o que anotar -----
+
+    [Theory]
+    [InlineData("/compras", PerguntaDeComprasDaSemana)]
+    [InlineData("/compras   ", PerguntaDeComprasDaSemana)]
+    [InlineData("/compras@marvim_bot", PerguntaDeComprasDaSemana)]
+    [InlineData("/compras /mes", PerguntaDeComprasDoMes)]
+    [InlineData("/compras /mês", PerguntaDeComprasDoMes)]
+    [InlineData("/compras@marvim_bot /MES  ", PerguntaDeComprasDoMes)]
+    public async Task Compras_sem_Itens_pergunta_o_que_anotar_e_nao_grava_nada(string text, string pergunta)
+    {
+        WriteCompras(SemanaDeHoje, CabecalhoDaSemana + "- [ ] arroz\n");
+
+        var reply = await _handler.HandleAsync(TextUpdate(text), CancellationToken.None);
+
+        Assert.Equal(pergunta, reply.Envio!.Texto);
+        var force = Assert.IsType<ForceReplyMarkup>(reply.Envio.Teclado);
+        Assert.True(force.ForceReply);
+        Assert.Equal("arroz, feijão", force.InputFieldPlaceholder);
+        Assert.Null(reply.SegundoEnvio);
+        Assert.Null(reply.Edicao);
+        Assert.Null(reply.Callback);
+        Assert.Equal([SemanaDeHoje], ComprasFiles());
+        Assert.Equal(CabecalhoDaSemana + "- [ ] arroz\n", ComprasContent(SemanaDeHoje));
+    }
+
+    [Fact]
+    public async Task Resposta_a_pergunta_do_Compras_vazio_anota_na_lista()
+    {
+        var pergunta = await _handler.HandleAsync(TextUpdate("/compras /mes"), CancellationToken.None);
+
+        var reply = await _handler.HandleAsync(ReplyUpdate("sabão, detergente", pergunta.Envio!.Texto), CancellationToken.None);
+
+        Assert.Equal(Resposta.Texto("🛒 Nova lista do Mês: sabão, detergente"), reply);
+        Assert.Equal(CabecalhoDoMes + "- [ ] sabão\n- [ ] detergente\n", ComprasContent(MesDeHoje));
+    }
+
     // ----- O botão "➕ Adicionar" pergunta o que anotar -----
 
     [Theory]
