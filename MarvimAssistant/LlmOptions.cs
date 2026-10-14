@@ -10,7 +10,7 @@ public sealed class LlmOptions
 {
     public const string Section = "Llm";
 
-    /// <summary>A chave da API (<c>OPENAI_API_KEY</c>). Vazia desliga os recursos de IA.</summary>
+    /// <summary>A chave da API (<c>OPENAI_API_KEY</c> ou <c>LLM_API_KEY</c>). Vazia desliga os recursos de IA.</summary>
     public string ApiKey { get; set; } = "";
 
     /// <summary>O modelo que lê a foto do Recibo (<c>LLM_MODELO_VISAO</c>): precisa aceitar imagem e saída estruturada.</summary>

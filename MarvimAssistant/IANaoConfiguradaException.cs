@@ -4,7 +4,7 @@ namespace MarvimAssistant;
 /// Uma porta de IA foi usada sem a chave de API configurada. Não é uma falha passageira: repetir não adianta, e o handler responde
 /// que o recurso não está configurado em vez de tentar de novo.
 /// </summary>
-public sealed class IANaoConfiguradaException() : Exception("A IA não está configurada (falta OPENAI_API_KEY)");
+public sealed class IANaoConfiguradaException() : Exception("A IA não está configurada (falta OPENAI_API_KEY ou LLM_API_KEY no .env)");
 
 /// <summary>As portas de IA quando não há chave de API: o Marvim sobe e funciona, e só os recursos de IA avisam que não estão configurados.</summary>
 public sealed class IASemConfiguracao : ILeitorDeRecibos, ITranscricaoDeAudio, IInterpretacaoDeFala

@@ -18,7 +18,7 @@ As portas devolvem tipos do domínio, nunca JSON. Os adapters usam **Microsoft.E
 
 O `HttpClient` dos adapters é dedicado, com timeout de 60 s, separado do Long Polling. Falhas passageiras usam a `Retentativa` que o projeto já tem (3 tentativas), sem Polly.
 
-As features são opcionais: sem `OPENAI_API_KEY`, o Marvim sobe normalmente e só os comandos de IA respondem que não estão configurados.
+As features são opcionais: sem `OPENAI_API_KEY` (ou `LLM_API_KEY`), o Marvim sobe normalmente e só os comandos de IA respondem que não estão configurados.
 
 ## Alternativas consideradas
 
