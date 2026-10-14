@@ -6,6 +6,8 @@ internal sealed class FakeLeitorDeRecibos : ILeitorDeRecibos
     private readonly object _gate = new();
     private readonly List<ChamadaDeLeitura> _calls = [];
 
+    public bool AceitaPdf { get; set; } = true;
+
     /// <summary>A leitura devolvida. Nula, a chamada lança <see cref="IANaoConfiguradaException"/> (para um teste esquecido de configurá-la).</summary>
     public LeituraDoRecibo? Leitura { get; set; }
 

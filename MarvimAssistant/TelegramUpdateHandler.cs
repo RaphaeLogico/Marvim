@@ -107,6 +107,14 @@ public sealed partial class TelegramUpdateHandler(
                 : await SaveImageAsync(message, document.FileId, document.FileSize, extension, ct);
         }
 
+        // Um cupom digital em PDF só é lido como Recibo; sem a legenda /recibo o bot não sabe o que fazer com ele.
+        if (message.Document is { } pdf && ExtensaoDeImagem.IsPdf(pdf.MimeType))
+        {
+            return ReciboMensagens.TryTipoDoRecibo(message, out var pdfReceiptTipo)
+                ? await HandleReceiptAsync(message, pdfReceiptTipo, pdf.FileId, pdf.FileSize, ExtensaoDeImagem.Pdf, ExtensaoDeImagem.PdfMimeType, ct)
+                : Resposta.Texto(ReciboMensagens.PdfSemLegendaReply);
+        }
+
         if (message.Voice is { } voice)
             return await HandleVoiceAsync(message, voice, ct);
 

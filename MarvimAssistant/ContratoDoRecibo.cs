@@ -21,7 +21,7 @@ public static partial class ContratoDoRecibo
 
     /// <summary>As instruções fixas da leitura (mensagem de sistema).</summary>
     public const string Instrucoes = """
-        Você lê recibos (cupões fiscais) de supermercado de Portugal a partir de uma foto e responde SOMENTE com o JSON do schema, sem texto em volta.
+        Você lê recibos (cupões fiscais) de supermercado de Portugal a partir de uma foto ou de um PDF (cupão digital) e responde SOMENTE com o JSON do schema, sem texto em volta.
 
         Regras:
         - Todos os valores em cêntimos inteiros: 2,49 € é 249.
@@ -29,7 +29,7 @@ public static partial class ContratoDoRecibo
         - "item" é o número do item pendente da lista de compras que o produto é, conforme a numeração do pedido. Se o produto não corresponde a nenhum item pendente, use null. Na dúvida, use null: é melhor um produto a mais como extra do que casar com o item errado.
         - Descontos e abatimentos são linhas com valor negativo e "item" null.
         - "total_centimos" é o total pago impresso no recibo, ou null se não estiver visível. Não calcule nem invente valores.
-        - Se a foto estiver ilegível, cortada demais ou não for um recibo, responda "legivel": false, um "motivo" curto em português, "total_centimos": null e "linhas": [].
+        - Se a foto ou o PDF estiver ilegível, cortado demais ou não for um recibo, responda "legivel": false, um "motivo" curto em português, "total_centimos": null e "linhas": [].
         - Quando o recibo é legível, "legivel": true e "motivo": null.
         """;
 

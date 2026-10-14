@@ -30,6 +30,8 @@ public static partial class ReciboMensagens
     public const string UnsupportedFormatReply = "📷 Não consigo ler esse formato de imagem. Manda o recibo como foto, JPG ou PNG";
     public const string ReadFailedReply = "❌ Não consegui ler o recibo agora, tenta de novo daqui a pouco";
     public const string DownloadFailedReply = "❌ Não consegui baixar a foto do recibo, tenta de novo";
+    public const string PdfSemLegendaReply = "📄 Para ler um PDF como recibo, manda ele com a legenda /recibo (ou /recibo /mes)";
+    public const string PdfNaoSuportadoReply = "📄 Essa IA não lê PDF (só o Gemini lê). Manda o recibo como foto";
     public const string OverloadedReply = "❌ A IA está sobrecarregada agora. Manda a foto de novo daqui a pouco";
     public const string RefusedReply = "❌ A IA recusou o pedido (chave, modelo ou cota). Veja o log do Marvim";
     public const string SaveFailedReply = "❌ Erro ao salvar o recibo";

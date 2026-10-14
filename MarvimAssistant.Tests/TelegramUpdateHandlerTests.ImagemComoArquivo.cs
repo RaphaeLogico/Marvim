@@ -82,7 +82,6 @@ public sealed partial class TelegramUpdateHandlerTests
     }
 
     [Theory]
-    [InlineData("contrato.pdf", "application/pdf")]
     [InlineData("pacote.zip", "application/zip")]
     [InlineData("video.mp4", "video/mp4")]
     [InlineData("musica.mp3", "audio/mpeg")]

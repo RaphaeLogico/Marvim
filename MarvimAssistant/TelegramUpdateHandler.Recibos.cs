@@ -57,8 +57,15 @@ public sealed partial class TelegramUpdateHandler
             return Resposta.Texto(ImageTooBigReply);
         }
 
-        if (!ExtensaoDeImagem.AceitaPelaIA(mimeType))
+        if (ExtensaoDeImagem.IsPdf(mimeType))
+        {
+            if (!_leitor.AceitaPdf)
+                return Resposta.Texto(ReciboMensagens.PdfNaoSuportadoReply);
+        }
+        else if (!ExtensaoDeImagem.AceitaPelaIA(mimeType))
+        {
             return Resposta.Texto(ReciboMensagens.UnsupportedFormatReply);
+        }
 
         ListaComItens? lista;
         try

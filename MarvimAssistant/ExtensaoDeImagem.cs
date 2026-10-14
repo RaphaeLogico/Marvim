@@ -12,6 +12,11 @@ public static class ExtensaoDeImagem
     /// <summary>A extensão da foto comprimida, que o Telegram sempre entrega como JPEG.</summary>
     public const string Photo = ".jpg";
 
+    /// <summary>A extensão e o tipo de um Recibo em PDF (um cupom digital): não é imagem, mas segue o mesmo caminho do Recibo.</summary>
+    public const string Pdf = ".pdf";
+
+    public const string PdfMimeType = "application/pdf";
+
     /// <summary>Os formatos que o Marvim guarda como imagem: o tipo MIME e as extensões aceitas (a primeira é a que o tipo recebe).</summary>
     private static readonly (string MimeType, string[] Extensions)[] Formats =
     [
@@ -36,9 +41,12 @@ public static class ExtensaoDeImagem
     public static bool IsImage(string? mimeType) =>
         mimeType is not null && mimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) && mimeType.Length > "image/".Length;
 
-    /// <summary>O tipo MIME de uma extensão guardada (<c>.jpg</c>), ou null se não é uma extensão de imagem conhecida.</summary>
+    /// <summary>Diz se o tipo MIME é de um PDF.</summary>
+    public static bool IsPdf(string? mimeType) => string.Equals(mimeType, PdfMimeType, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>O tipo MIME de uma extensão guardada (<c>.jpg</c>, <c>.pdf</c>), ou null se não é uma extensão de imagem nem de PDF conhecida.</summary>
     public static string? MimeTypeFor(string extension) =>
-        Formats.FirstOrDefault(format => format.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase)).MimeType;
+        string.Equals(extension, Pdf, StringComparison.OrdinalIgnoreCase) ? PdfMimeType : Formats.FirstOrDefault(format => format.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase)).MimeType;
 
     /// <summary>Diz se a IA de visão lê o formato: JPEG, PNG, WebP e GIF. HEIC, TIFF e os outros ela recusa.</summary>
     public static bool AceitaPelaIA(string? mimeType) =>

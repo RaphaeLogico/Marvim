@@ -1,8 +1,11 @@
 namespace MarvimAssistant;
 
-/// <summary>A leitura de Recibos pelo Gemini: a foto vai com o texto dos pendentes e a resposta é validada pelo <see cref="ContratoDoRecibo"/>.</summary>
+/// <summary>A leitura de Recibos pelo Gemini: a foto (ou o PDF) vai com o texto dos pendentes e a resposta é validada pelo <see cref="ContratoDoRecibo"/>.</summary>
 public sealed class LeitorDeRecibosGemini(GeminiCliente gemini, string modelo) : ILeitorDeRecibos
 {
+    /// <summary>O Gemini lê PDF direto (<c>application/pdf</c>), pela mesma chamada da imagem.</summary>
+    public bool AceitaPdf => true;
+
     public async Task<LeituraDoRecibo> LerAsync(Stream imagem, string mimeType, IReadOnlyList<string> pendentes, CancellationToken ct)
     {
         using var memory = new MemoryStream();

@@ -67,6 +67,22 @@ public sealed class ClienteGeminiTests
     }
 
     [Fact]
+    public async Task Um_PDF_vai_para_o_Gemini_como_application_pdf_na_mesma_chamada_da_imagem()
+    {
+        var servidor = new ServidorFalso(_ => Ok(ReciboJson));
+        using var provider = Provider(servidor);
+        byte[] pdf = [0x25, 0x50, 0x44, 0x46, 0x2D, 1, 2, 3];
+        var leitor = provider.GetRequiredService<ILeitorDeRecibos>();
+
+        await leitor.LerAsync(new MemoryStream(pdf), "application/pdf", ["arroz"], CancellationToken.None);
+
+        Assert.True(leitor.AceitaPdf);
+        var partes = Assert.Single(servidor.Requisicoes).Corpo["contents"]![0]!["parts"]!.AsArray();
+        Assert.Equal("application/pdf", (string?)partes[1]!["inlineData"]!["mimeType"]);
+        Assert.Equal(pdf, Convert.FromBase64String((string)partes[1]!["inlineData"]!["data"]!));
+    }
+
+    [Fact]
     public async Task A_transcricao_manda_o_audio_ogg_sem_schema_e_devolve_o_texto_sem_os_pensamentos_do_modelo()
     {
         var servidor = new ServidorFalso(_ => (HttpStatusCode.OK, JsonSerializer.Serialize(new

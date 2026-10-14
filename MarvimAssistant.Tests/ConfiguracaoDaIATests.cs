@@ -139,6 +139,7 @@ public sealed class ConfiguracaoDaIATests : IDisposable
         Assert.IsType<LeitorDeRecibosMeai>(provider.GetRequiredService<ILeitorDeRecibos>());
         Assert.IsType<TranscricaoDeAudioMeai>(provider.GetRequiredService<ITranscricaoDeAudio>());
         Assert.IsType<InterpretacaoDeFalaMeai>(provider.GetRequiredService<IInterpretacaoDeFala>());
+        Assert.False(provider.GetRequiredService<ILeitorDeRecibos>().AceitaPdf);
     }
 
     [Fact]
