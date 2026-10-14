@@ -29,3 +29,5 @@ Concluída: 722 testes passam e 2 ficam pulados (os `[FactComIA]` de API real); 
 - **Prazo:** 60 s de ponta a ponta (`HttpClient.Timeout` e `NetworkTimeout`), separado dos 45 s do Long Polling.
 - **Testes com API real:** `[FactComIA]` (`AdaptersComIARealTests`) só roda com `MARVIM_TESTES_COM_IA=1` e `OPENAI_API_KEY`; só a chave não basta, para a suite nunca gastar API por acidente. Precisam de `MARVIM_TESTE_RECIBO` (foto) e `MARVIM_TESTE_AUDIO` (.ogg). Ainda não foram rodados com a API de verdade: a qualidade da leitura e da transcrição fica para validar à mão.
 - **Não tratado:** o `IIndicadorDeDigitacao` está registrado no `Program.cs`, mas o handler ainda não o chama (isso é dos tickets 04 e 07). O `Program.cs` não tem teste de ponta a ponta (precisa de token do Telegram); o `AddIA` tem.
+- **Emenda (2026-10-14):** o usuário usa o Gemini. Entraram `LLM_PROVEDOR`, o `GeminiCliente` e os três adapters do Gemini (ver a emenda do ADR 0002); a chave é `LLM_API_KEY` (`OPENAI_API_KEY` ainda vale) e os modelos padrão saíram do `appsettings.json` para `LlmOptions.ComPadroes()`. Antes disso a chave do `.env` não era lida e o áudio respondia "Áudio não configurado".
+

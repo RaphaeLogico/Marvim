@@ -47,23 +47,56 @@ public sealed class ConfiguracaoDaIATests : IDisposable
     [InlineData("ModeloVisao", "LLM_MODELO_VISAO")]
     [InlineData("ModeloTexto", "LLM_MODELO_TEXTO")]
     [InlineData("ModeloTranscricao", "LLM_MODELO_TRANSCRICAO")]
-    public void Chave_com_um_modelo_vazio_falha_citando_a_variavel(string modeloVazio, string variavel)
+    public void O_validador_com_um_modelo_vazio_falha_citando_a_variavel(string modeloVazio, string variavel)
     {
-        var llm = new Dictionary<string, string?> { ["ApiKey"] = "sk-teste", ["ModeloVisao"] = "v", ["ModeloTexto"] = "t", ["ModeloTranscricao"] = "w" };
-        llm[modeloVazio] = "  ";
+        var llm = new LlmOptions { ApiKey = "chave", ModeloVisao = "v", ModeloTexto = "t", ModeloTranscricao = "w" };
+        typeof(LlmOptions).GetProperty(modeloVazio)!.SetValue(llm, "  ");
 
-        var failures = CheckStartup(llm);
+        var failures = new LlmOptionsValidator().Validate(null, llm).Failures!.ToList();
 
         Assert.Single(failures);
         Assert.Contains(variavel, failures[0]);
     }
 
     [Fact]
-    public void Chave_sem_nenhum_modelo_reporta_os_tres_de_uma_vez()
+    public void Chave_sem_nenhum_modelo_sobe_com_os_padroes_do_provedor()
     {
-        var failures = CheckStartup(new() { ["ApiKey"] = "sk-teste" });
+        Assert.Empty(CheckStartup(new() { ["ApiKey"] = "chave" }));
+        Assert.Empty(CheckStartup(new() { ["ApiKey"] = "chave", ["Provedor"] = "openai" }));
+    }
 
-        Assert.Equal(3, failures.Count);
+    [Fact]
+    public void Os_padroes_do_Gemini_sao_um_modelo_so_e_os_da_OpenAI_sao_os_tres_de_antes()
+    {
+        var gemini = new LlmOptions().ComPadroes();
+        Assert.Equal(("gemini-2.5-flash", "gemini-2.5-flash", "gemini-2.5-flash"), (gemini.ModeloVisao, gemini.ModeloTexto, gemini.ModeloTranscricao));
+
+        var openAi = new LlmOptions { Provedor = "OpenAI" }.ComPadroes();
+        Assert.Equal(("gpt-4o", "gpt-4o-mini", "whisper-1"), (openAi.ModeloVisao, openAi.ModeloTexto, openAi.ModeloTranscricao));
+    }
+
+    [Fact]
+    public void Um_modelo_do_env_vale_mais_que_o_padrao()
+    {
+        var llm = new LlmOptions { ModeloTexto = "meu-modelo" }.ComPadroes();
+
+        Assert.Equal("meu-modelo", llm.ModeloTexto);
+        Assert.Equal("gemini-2.5-flash", llm.ModeloVisao);
+    }
+
+    [Fact]
+    public void Provedor_desconhecido_falha_citando_a_variavel()
+    {
+        var failures = CheckStartup(new() { ["ApiKey"] = "chave", ["Provedor"] = "claude" });
+
+        var failure = Assert.Single(failures);
+        Assert.Contains("LLM_PROVEDOR", failure);
+    }
+
+    [Fact]
+    public void Sem_chave_um_provedor_desconhecido_nao_impede_de_subir()
+    {
+        Assert.Empty(CheckStartup(new() { ["Provedor"] = "claude" }));
     }
 
     [Fact]
@@ -87,9 +120,20 @@ public sealed class ConfiguracaoDaIATests : IDisposable
     }
 
     [Fact]
-    public void Com_chave_o_Recibo_a_transcricao_e_a_interpretacao_usam_os_adapters_da_IA_sem_chamar_a_rede()
+    public void Com_chave_o_Gemini_e_o_provedor_padrao()
     {
-        var llm = new LlmOptions { ApiKey = "sk-teste", ModeloVisao = "v", ModeloTexto = "t", ModeloTranscricao = "w" };
+        var llm = new LlmOptions { ApiKey = "chave" }.ComPadroes();
+        using var provider = new ServiceCollection().AddIA(llm).BuildServiceProvider();
+
+        Assert.IsType<LeitorDeRecibosGemini>(provider.GetRequiredService<ILeitorDeRecibos>());
+        Assert.IsType<TranscricaoDeAudioGemini>(provider.GetRequiredService<ITranscricaoDeAudio>());
+        Assert.IsType<InterpretacaoDeFalaGemini>(provider.GetRequiredService<IInterpretacaoDeFala>());
+    }
+
+    [Fact]
+    public void Com_chave_e_provedor_openai_o_Recibo_a_transcricao_e_a_interpretacao_usam_os_adapters_da_OpenAI_sem_chamar_a_rede()
+    {
+        var llm = new LlmOptions { Provedor = "openai", ApiKey = "sk-teste", ModeloVisao = "v", ModeloTexto = "t", ModeloTranscricao = "w" };
         using var provider = new ServiceCollection().AddIA(llm).BuildServiceProvider();
 
         Assert.IsType<LeitorDeRecibosMeai>(provider.GetRequiredService<ILeitorDeRecibos>());

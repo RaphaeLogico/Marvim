@@ -18,7 +18,7 @@ As portas devolvem tipos do domínio, nunca JSON. Os adapters usam **Microsoft.E
 
 O `HttpClient` dos adapters é dedicado, com timeout de 60 s, separado do Long Polling. Falhas passageiras usam a `Retentativa` que o projeto já tem (3 tentativas), sem Polly.
 
-As features são opcionais: sem `OPENAI_API_KEY` (ou `LLM_API_KEY`), o Marvim sobe normalmente e só os comandos de IA respondem que não estão configurados.
+As features são opcionais: sem `LLM_API_KEY` (ou `OPENAI_API_KEY`), o Marvim sobe normalmente e só os comandos de IA respondem que não estão configurados.
 
 ## Alternativas consideradas
 
@@ -34,3 +34,12 @@ As features são opcionais: sem `OPENAI_API_KEY` (ou `LLM_API_KEY`), o Marvim so
 - O adaptador de transcrição da OpenAI rotula como `audio.mp3` qualquer áudio que não venha num `FileStream` (há um teste de caracterização disso). Como a mensagem de voz do Telegram é OGG/Opus, o `TranscricaoDeAudioMeai` entrega o áudio por um arquivo temporário `.ogg`, apagado ao fim.
 - As retentativas do SDK da OpenAI ficam desligadas: quem repete é a `Retentativa` do Marvim, para o prazo total ser previsível.
 - Recibos e áudios saem do computador para a OpenAI. É aceitável para um assistente pessoal, mas é uma mudança de privacidade em relação a "tudo fica no Vault".
+
+## Emenda (2026-10-14): o provedor é o Gemini
+
+O usuário tem um plano do Gemini, não da OpenAI. Os adapters da OpenAI continuam, atrás das mesmas portas, e o provedor se escolhe por `LLM_PROVEDOR` (`gemini`, o padrão, ou `openai`). O Gemini usa **um modelo só** (`gemini-2.5-flash`) para as três tarefas, porque ele entende imagem, áudio e texto pela mesma chamada `generateContent`; não há API de transcrição à parte.
+
+Os adapters do Gemini **não usam o Microsoft.Extensions.AI**: falam HTTP direto com um cliente mínimo (`GeminiCliente`, a chave no cabeçalho `x-goog-api-key`). O MEAI não tem um cliente oficial do Gemini, e o adaptador de áudio dele não cobriria OGG/Opus. Isso não muda as portas, os contratos nem os testes do handler. A saída estruturada usa `responseJsonSchema` com os mesmos schemas dos contratos; os contratos continuam validando a resposta de qualquer jeito. Os padrões dos modelos moram em `LlmOptions.ComPadroes()`, por provedor, e não mais no `appsettings.json`. A chave é `LLM_API_KEY`; `OPENAI_API_KEY` ainda vale, e sem `LLM_PROVEDOR` escolhe a OpenAI.
+
+A validação com a API do Gemini de verdade ainda não foi feita: os adapters foram testados contra um servidor HTTP falso (`ClienteGeminiTests`). Recibos e áudios saem do computador para o Google.
+

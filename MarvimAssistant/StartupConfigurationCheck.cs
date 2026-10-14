@@ -17,7 +17,7 @@ public static class StartupConfigurationCheck
         {
             telegram = configuration.GetSection(TelegramOptions.Section).Get<TelegramOptions>() ?? new();
             vault = configuration.GetSection(VaultOptions.Section).Get<VaultOptions>() ?? new();
-            llm = configuration.GetSection(LlmOptions.Section).Get<LlmOptions>() ?? new();
+            llm = (configuration.GetSection(LlmOptions.Section).Get<LlmOptions>() ?? new()).ComPadroes();
         }
         catch (InvalidOperationException ex)
         {

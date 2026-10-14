@@ -6,7 +6,7 @@ using OpenAI;
 
 namespace MarvimAssistant;
 
-/// <summary>Registra as portas de IA (ADR 0002): os adapters da OpenAI com chave, ou as portas "não configurado" sem ela.</summary>
+/// <summary>Registra as portas de IA (ADR 0002): os adapters do Gemini ou da OpenAI com chave, ou as portas "não configurado" sem ela.</summary>
 public static class IAServiceCollectionExtensions
 {
     /// <summary>O prazo de uma chamada à IA, de ponta a ponta. Separado dos 45 s do Long Polling do Telegram.</summary>
@@ -21,6 +21,16 @@ public static class IAServiceCollectionExtensions
             services.AddSingleton<ILeitorDeRecibos>(sp => sp.GetRequiredService<IASemConfiguracao>());
             services.AddSingleton<ITranscricaoDeAudio>(sp => sp.GetRequiredService<IASemConfiguracao>());
             services.AddSingleton<IInterpretacaoDeFala>(sp => sp.GetRequiredService<IASemConfiguracao>());
+            return services;
+        }
+
+        if (!llm.UsaOpenAI)
+        {
+            var http = new HttpClient(handler ?? new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10) }) { Timeout = Timeout };
+            var gemini = new GeminiCliente(http, llm.ApiKey);
+            services.AddSingleton<ILeitorDeRecibos>(new LeitorDeRecibosGemini(gemini, llm.ModeloVisao));
+            services.AddSingleton<IInterpretacaoDeFala>(new InterpretacaoDeFalaGemini(gemini, llm.ModeloTexto));
+            services.AddSingleton<ITranscricaoDeAudio>(new TranscricaoDeAudioGemini(gemini, llm.ModeloTranscricao));
             return services;
         }
 

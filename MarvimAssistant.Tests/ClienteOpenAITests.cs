@@ -33,7 +33,7 @@ public sealed class ClienteOpenAITests
         }
     }
 
-    private static readonly LlmOptions Llm = new() { ApiKey = "sk-teste", ModeloVisao = "modelo-visao", ModeloTexto = "modelo-texto", ModeloTranscricao = "modelo-voz" };
+    private static readonly LlmOptions Llm = new() { Provedor = "openai", ApiKey = "sk-teste", ModeloVisao = "modelo-visao", ModeloTexto = "modelo-texto", ModeloTranscricao = "modelo-voz" };
 
     private static string Completion(string conteudo) =>
         JsonSerializer.Serialize(new
