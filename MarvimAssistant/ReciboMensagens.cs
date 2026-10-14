@@ -30,6 +30,8 @@ public static partial class ReciboMensagens
     public const string UnsupportedFormatReply = "📷 Não consigo ler esse formato de imagem. Manda o recibo como foto, JPG ou PNG";
     public const string ReadFailedReply = "❌ Não consegui ler o recibo agora, tenta de novo daqui a pouco";
     public const string DownloadFailedReply = "❌ Não consegui baixar a foto do recibo, tenta de novo";
+    public const string OverloadedReply = "❌ A IA está sobrecarregada agora. Manda a foto de novo daqui a pouco";
+    public const string RefusedReply = "❌ A IA recusou o pedido (chave, modelo ou cota). Veja o log do Marvim";
     public const string SaveFailedReply = "❌ Erro ao salvar o recibo";
     public const string ExpiredToast = "Essa confirmação expirou";
     public const string PhotoGoneToast = "A foto do recibo não existe mais";

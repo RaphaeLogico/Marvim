@@ -29,6 +29,8 @@ public static partial class VozMensagens
     public const string NotConfiguredReply = "Áudio não configurado";
     public const string UnderstandFailedReply = "❌ Não consegui entender o áudio. Manda outro ou escreve";
     public const string DownloadFailedReply = "❌ Não consegui baixar o áudio, tenta de novo";
+    public const string OverloadedReply = "❌ A IA está sobrecarregada agora. Manda o áudio de novo daqui a pouco";
+    public const string RefusedReply = "❌ A IA recusou o pedido (chave, modelo ou cota). Veja o log do Marvim";
     public const string CorrectionHint = "Responda a esta mensagem com outro áudio ou texto para corrigir.";
 
     /// <summary>O começo das duas dicas de resposta: é por ele que a prévia é reconhecida quando o usuário responde a ela.</summary>

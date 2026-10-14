@@ -43,6 +43,12 @@ public sealed partial class TelegramUpdateHandler
         if (error is IANaoConfiguradaException)
             return Resposta.Texto(VozMensagens.NotConfiguredReply);
 
+        if (FalhaDaIA.Sobrecarregada(error))
+            return Resposta.Texto(VozMensagens.OverloadedReply);
+
+        if (FalhaDaIA.Recusada(error))
+            return Resposta.Texto(VozMensagens.RefusedReply);
+
         if (string.IsNullOrWhiteSpace(texto))
             return Resposta.Texto(VozMensagens.UnderstandFailedReply);
 
@@ -244,8 +250,9 @@ public sealed partial class TelegramUpdateHandler
     }
 
     /// <summary>
-    /// Chama uma porta de IA em até <see cref="Retentativa.MaxAttempts"/> tentativas, com o "digitando…" a cada uma. Rede, timeout e
-    /// resposta fora do contrato são falhas passageiras e a chamada é repetida; a IA sem chave não é. Devolve o resultado ou o último
+    /// Chama uma porta de IA em até <see cref="Retentativa.MaxAttempts"/> tentativas, com o "digitando…" a cada uma e uma pausa que
+    /// cresce (2 s, 4 s: um pico de demanda da IA dura mais que meio segundo). Rede, timeout, sobrecarga e resposta fora do contrato são
+    /// falhas passageiras e a chamada é repetida; a IA sem chave e a IA que recusa o pedido (<see cref="FalhaDaIA.Recusada"/>) não. Devolve o resultado ou o último
     /// erro (que já foi para o log). Se o bot está sendo desligado, qualquer falha vira cancelamento: o worker não avança o offset e a
     /// mensagem volta na próxima partida.
     /// </summary>
@@ -266,15 +273,18 @@ public sealed partial class TelegramUpdateHandler
             catch (Exception ex)
             {
                 ct.ThrowIfCancellationRequested();
-                if (attempt == Retentativa.MaxAttempts)
+                if (attempt == Retentativa.MaxAttempts || FalhaDaIA.Recusada(ex))
                 {
                     logger.LogError(ex, "Não foi possível {Description} depois de {Attempts} tentativas", description, attempt);
                     return (default, ex);
                 }
 
                 logger.LogWarning(ex, "Falha ao {Description} (tentativa {Attempt} de {Max})", description, attempt, Retentativa.MaxAttempts);
-                await Task.Delay(retryDelay ?? Retentativa.DefaultDelay, ct);
+                await Task.Delay((retryDelay ?? AiRetryDelay) * attempt, ct);
             }
         }
     }
+
+    /// <summary>A pausa base entre as tentativas de uma chamada à IA; multiplicada pelo número da tentativa.</summary>
+    private static readonly TimeSpan AiRetryDelay = TimeSpan.FromSeconds(2);
 }

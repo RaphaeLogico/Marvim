@@ -134,6 +134,12 @@ public sealed partial class TelegramUpdateHandler
         if (error is IANaoConfiguradaException)
             return (null, ReciboMensagens.NotConfiguredReply);
 
+        if (FalhaDaIA.Sobrecarregada(error))
+            return (null, ReciboMensagens.OverloadedReply);
+
+        if (FalhaDaIA.Recusada(error))
+            return (null, ReciboMensagens.RefusedReply);
+
         if (leitura is null)
             return (null, ReciboMensagens.ReadFailedReply);
 
