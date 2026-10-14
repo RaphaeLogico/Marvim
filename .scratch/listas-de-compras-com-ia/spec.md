@@ -169,6 +169,6 @@ Os tickets 01 a 08 estão concluídos (ver o comentário de cada um para o detal
 - **A correção de uma voz não depende do `reply_markup` da mensagem respondida**: a primeira linha da prévia (`🎙️ "<transcrição>"`) carrega a fala, então ela funciona sem estado, até depois de um reinício. As correções se encadeiam com ` ➜ ` e a IA recebe a conversa toda. Para editar a prévia antiga, a `Resposta` ganhou `EdicaoDeOutra`.
 - **`IInterpretacaoDeFala` tem o seu adapter no ticket 07**, junto com o contrato dele (`ContratoDaFala`); a fundação (ticket 01) trouxe só as portas e os adapters do Recibo e da transcrição.
 - **O áudio vai por um arquivo temporário `.ogg`** para a transcrição: sem isso o adaptador da OpenAI rotula qualquer stream como `audio.mp3` (há um teste de caracterização).
-- **O provedor é o Gemini** (ver a emenda do ADR 0002): `LLM_API_KEY`, `LLM_PROVEDOR` (`gemini` ou `openai`) e os modelos padrão por provedor (`gemini-2.5-flash` para as três tarefas; `gpt-4o`, `gpt-4o-mini` e `whisper-1` na OpenAI), trocáveis por `LLM_MODELO_*` no `.env`.
+- **O provedor é o Gemini** (ver a emenda do ADR 0002): `LLM_API_KEY`, `LLM_PROVEDOR` (`gemini` ou `openai`) e os modelos padrão por provedor (`gemini-3.8-flash` para as três tarefas; `gpt-4o`, `gpt-4o-mini` e `whisper-1` na OpenAI), trocáveis por `LLM_MODELO_*` no `.env`.
 - **Validação com a API de verdade** ainda não foi feita: os adapters foram testados contra clientes e um servidor HTTP falsos. `AdaptersComIARealTests` (`MARVIM_TESTES_COM_IA=1`) existe para isso.
 

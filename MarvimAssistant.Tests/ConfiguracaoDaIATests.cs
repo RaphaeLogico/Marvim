@@ -69,7 +69,7 @@ public sealed class ConfiguracaoDaIATests : IDisposable
     public void Os_padroes_do_Gemini_sao_um_modelo_so_e_os_da_OpenAI_sao_os_tres_de_antes()
     {
         var gemini = new LlmOptions().ComPadroes();
-        Assert.Equal(("gemini-2.5-flash", "gemini-2.5-flash", "gemini-2.5-flash"), (gemini.ModeloVisao, gemini.ModeloTexto, gemini.ModeloTranscricao));
+        Assert.Equal(("gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.8-flash"), (gemini.ModeloVisao, gemini.ModeloTexto, gemini.ModeloTranscricao));
 
         var openAi = new LlmOptions { Provedor = "OpenAI" }.ComPadroes();
         Assert.Equal(("gpt-4o", "gpt-4o-mini", "whisper-1"), (openAi.ModeloVisao, openAi.ModeloTexto, openAi.ModeloTranscricao));
@@ -81,7 +81,7 @@ public sealed class ConfiguracaoDaIATests : IDisposable
         var llm = new LlmOptions { ModeloTexto = "meu-modelo" }.ComPadroes();
 
         Assert.Equal("meu-modelo", llm.ModeloTexto);
-        Assert.Equal("gemini-2.5-flash", llm.ModeloVisao);
+        Assert.Equal("gemini-3.8-flash", llm.ModeloVisao);
     }
 
     [Fact]

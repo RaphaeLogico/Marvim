@@ -37,9 +37,10 @@ As features são opcionais: sem `LLM_API_KEY` (ou `OPENAI_API_KEY`), o Marvim so
 
 ## Emenda (2026-10-14): o provedor é o Gemini
 
-O usuário tem um plano do Gemini, não da OpenAI. Os adapters da OpenAI continuam, atrás das mesmas portas, e o provedor se escolhe por `LLM_PROVEDOR` (`gemini`, o padrão, ou `openai`). O Gemini usa **um modelo só** (`gemini-2.5-flash`) para as três tarefas, porque ele entende imagem, áudio e texto pela mesma chamada `generateContent`; não há API de transcrição à parte.
+O usuário tem um plano do Gemini, não da OpenAI. Os adapters da OpenAI continuam, atrás das mesmas portas, e o provedor se escolhe por `LLM_PROVEDOR` (`gemini`, o padrão, ou `openai`). O Gemini usa **um modelo só** (`gemini-3.8-flash`) para as três tarefas, porque ele entende imagem, áudio e texto pela mesma chamada `generateContent`; não há API de transcrição à parte.
 
 Os adapters do Gemini **não usam o Microsoft.Extensions.AI**: falam HTTP direto com um cliente mínimo (`GeminiCliente`, a chave no cabeçalho `x-goog-api-key`). O MEAI não tem um cliente oficial do Gemini, e o adaptador de áudio dele não cobriria OGG/Opus. Isso não muda as portas, os contratos nem os testes do handler. A saída estruturada usa `responseJsonSchema` com os mesmos schemas dos contratos; os contratos continuam validando a resposta de qualquer jeito. Os padrões dos modelos moram em `LlmOptions.ComPadroes()`, por provedor, e não mais no `appsettings.json`. A chave é `LLM_API_KEY`; `OPENAI_API_KEY` ainda vale, e sem `LLM_PROVEDOR` escolhe a OpenAI.
 
 A validação com a API do Gemini de verdade ainda não foi feita: os adapters foram testados contra um servidor HTTP falso (`ClienteGeminiTests`). Recibos e áudios saem do computador para o Google.
 
+O primeiro padrão (`gemini-2.5-flash`) já não era oferecido a contas novas e o Gemini respondeu 404; o padrão passou a `gemini-3.8-flash`, o que o próprio erro do Google indicou. Modelos do Gemini saem de linha com frequência: se acontecer de novo, a saída imediata é `LLM_MODELO_*` no `.env`, sem recompilar.

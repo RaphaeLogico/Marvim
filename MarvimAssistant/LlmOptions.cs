@@ -40,7 +40,7 @@ public sealed class LlmOptions
     {
         var (visao, texto, transcricao) = UsaOpenAI
             ? ("gpt-4o", "gpt-4o-mini", "whisper-1")
-            : ("gemini-2.5-flash", "gemini-2.5-flash", "gemini-2.5-flash");
+            : ("gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.8-flash");
         if (string.IsNullOrWhiteSpace(ModeloVisao)) ModeloVisao = visao;
         if (string.IsNullOrWhiteSpace(ModeloTexto)) ModeloTexto = texto;
         if (string.IsNullOrWhiteSpace(ModeloTranscricao)) ModeloTranscricao = transcricao;
