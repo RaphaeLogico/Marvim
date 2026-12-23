@@ -1,5 +1,7 @@
 # Marvim
 
+[![Tests](https://github.com/RaphaeLogico/Marvim/actions/workflows/tests.yml/badge.svg)](https://github.com/RaphaeLogico/Marvim/actions/workflows/tests.yml)
+
 A personal assistant that lives in Telegram and writes to an [Obsidian](https://obsidian.md) vault. Send it a text, a photo or a voice message, and it becomes a Markdown note, a reminder or a shopping list.
 
 Built with C# and .NET 10. The bot speaks Portuguese, and so do the code comments and domain terms.
@@ -57,3 +59,7 @@ dotnet test MarvimAssistant.Tests
 ```
 
 The suite uses fakes for Telegram and the AI, so it needs no keys. The few tests that call a real AI API are skipped unless you opt in. Three tests rely on Windows file locking, so they fail on Linux.
+
+## License
+
+[MIT](LICENSE)
