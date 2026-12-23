@@ -22,7 +22,7 @@ No **Telegram Desktop** o seletor funcionava normalmente (relatado antes da prim
 
 - Telegram para Android (versão do app e do Android: **não informadas**).
 - Página publicada pelo usuário no GitHub Pages; URL em `TELEGRAM_MINIAPP_URL` (não registrada aqui).
-- Bot rodando no PC do usuário, Vault em `C:\Dev\MarvimVault`.
+- Bot rodando no PC do usuário, Vault em `C:\caminho\do\Vault`.
 
 ## Contorno
 

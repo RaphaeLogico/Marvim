@@ -93,7 +93,7 @@ Um bot pessoal no Telegram que roda localmente na mesma máquina do Vault. Mando
   - o caminho do Vault não existe.
 
   O token e o user_id vêm de user-secrets em desenvolvimento; o caminho do Vault vem do `appsettings`. Variáveis de ambiente também funcionam pelo provedor padrão do Host. O `.env.txt` existente fica só como referência; o app não lê esse arquivo.
-- **Vault atual:** `C:\Dev\MarvimVault`.
+- **Vault atual:** `C:\caminho\do\Vault`.
 - **Log:** o log padrão do Host, no console.
 
 ## Testing Decisions

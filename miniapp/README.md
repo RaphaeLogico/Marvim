@@ -7,14 +7,14 @@ Sem a URL configurada, o bot funciona como sempre, só com os atalhos (`+15m`, `
 ## Publicar no GitHub Pages
 
 O Telegram só abre Mini App em **HTTPS**, e quem baixa a página é o app do Telegram no seu aparelho. Então ela precisa estar na internet.
-Use um repositório **separado e público** só para a página, para o repositório do Marvim continuar privado.
+Use um repositório **separado** só para a página, como o [marvim-miniapp](https://github.com/RaphaeLogico/marvim-miniapp).
 
 1. No GitHub, crie um repositório **público** chamado `marvim-miniapp` (vazio).
 2. Numa pasta fora do Marvim, copie o `index.html` e publique:
 
    ```powershell
    mkdir marvim-miniapp; cd marvim-miniapp
-   copy C:\Dev\Marvim\miniapp\index.html .
+   copy ..\Marvim\miniapp\index.html .
    git init -b main
    git add index.html
    git commit -m "Seletor de data e hora"
