@@ -16,17 +16,18 @@ Built with C# and .NET 10. The bot speaks Portuguese, and so do the code comment
 
 Receipts and voice always show a preview, and nothing is saved until you confirm.
 
-## Design
+## Architecture
 
-- **The vault is the source of truth.** Reminders are Markdown files with their state in the frontmatter, so they can be read and edited in Obsidian ([ADR 0001](docs/adr/0001-lembretes-persistidos-no-vault.md)).
+A .NET Generic Host runs three background services: Telegram long polling, reminder delivery and the bot's command menu. A single handler turns each update into a plain `Resposta` object, and a thin layer sends it to Telegram. That keeps the behaviour testable without a network.
+
+- **The vault is the source of truth.** Reminders are Markdown files with their state in the frontmatter, so they can be read and edited in Obsidian ([ADR 0001](docs/adr/0001-lembretes-persistidos-no-vault.md)). Notes are replaced atomically, so a failure never leaves one half written.
 - **At-least-once delivery.** A crash may repeat a reminder, but never lose it.
 - **AI only interprets; code decides.** The model returns structured data, and rules such as time zones and past dates live in plain, testable C#.
-- **Swappable AI provider.** Gemini and OpenAI sit behind the same interfaces ([ADR 0002](docs/adr/0002-llm-por-microsoft-extensions-ai.md)). Without an API key, everything except receipts and voice still works.
+- **Swappable AI provider.** Gemini and OpenAI sit behind the same interfaces, built on `Microsoft.Extensions.AI` ([ADR 0002](docs/adr/0002-llm-por-microsoft-extensions-ai.md)). Without an API key, everything except receipts and voice still works.
+- **Fails fast on bad configuration.** Settings are validated at startup, and the bot refuses to run with a clear message for each problem.
 - **Single user.** Messages from any other Telegram account are ignored.
 
-## How it was built
-
-Marvim follows spec-driven development: each feature starts as a spec, is split into small tickets, and is then implemented with AI assistance (Claude). The specs and tickets are in [`.scratch/`](.scratch), the decisions in [`docs/adr/`](docs/adr) and the domain language in [`GLOSSARY.md`](GLOSSARY.md).
+Each feature starts as a written spec split into small tickets, kept in [`.scratch/`](.scratch). Decisions are in [`docs/adr/`](docs/adr) and the domain language is in [`GLOSSARY.md`](GLOSSARY.md). I use AI tools during development.
 
 ## Running it
 
@@ -58,7 +59,7 @@ dotnet run --project MarvimAssistant
 dotnet test MarvimAssistant.Tests
 ```
 
-The suite uses fakes for Telegram and the AI, so it needs no keys. The few tests that call a real AI API are skipped unless you opt in. Three tests rely on Windows file locking, so they fail on Linux.
+More than 1,100 xUnit tests run on every push. They cover the bot from incoming message to saved file, with real files in a temporary vault and an injected `TimeProvider` for anything that depends on time. The suite uses fakes for Telegram and the AI, so it needs no keys. The few tests that call a real AI API are skipped unless you opt in. Three tests rely on Windows file locking, so they fail on Linux.
 
 ## License
 
