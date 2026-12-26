@@ -4,7 +4,7 @@ using Telegram.Bot.Types;
 namespace MarvimAssistant;
 
 // A voz: uma mensagem de voz é transcrita, interpretada e proposta numa prévia com Confirmar/Descartar; responder à prévia com outro
-// áudio ou texto a corrige (ver .scratch/listas-de-compras-com-ia/spec.md, "Voz").
+// áudio ou texto a corrige.
 public sealed partial class TelegramUpdateHandler
 {
     /// <summary>

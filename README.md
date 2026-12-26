@@ -27,7 +27,7 @@ A .NET Generic Host runs three background services: Telegram long polling, remin
 - **Fails fast on bad configuration.** Settings are validated at startup, and the bot refuses to run with a clear message for each problem.
 - **Single user.** Messages from any other Telegram account are ignored.
 
-Each feature starts as a written spec split into small tickets, kept in [`.scratch/`](.scratch). Decisions are in [`docs/adr/`](docs/adr) and the domain language is in [`GLOSSARY.md`](GLOSSARY.md). I use AI tools during development.
+Decisions are in [`docs/adr/`](docs/adr) and the domain language is in [`GLOSSARY.md`](GLOSSARY.md). I use AI tools during development.
 
 ## Running it
 

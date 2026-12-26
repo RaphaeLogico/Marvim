@@ -4,7 +4,7 @@ using Telegram.Bot.Types;
 
 namespace MarvimAssistant;
 
-// O Recibo: uma foto com a legenda /recibo é lida pela IA e conciliada com a Lista de Compras ativa (ver .scratch/listas-de-compras-com-ia/spec.md).
+// O Recibo: uma foto com a legenda /recibo é lida pela IA e conciliada com a Lista de Compras ativa.
 public sealed partial class TelegramUpdateHandler
 {
     /// <summary>Quantos álbuns recusados o handler lembra; passando disso, esquece todos (um álbum leva segundos para chegar inteiro).</summary>
