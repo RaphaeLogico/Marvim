@@ -1,6 +1,6 @@
 # Marvim
 
-[![Tests](https://github.com/RaphaeLogico/Marvim/actions/workflows/tests.yml/badge.svg)](https://github.com/RaphaeLogico/Marvim/actions/workflows/tests.yml)
+[![Tests](https://github.com/raphael-oliveira-io/Marvim/actions/workflows/tests.yml/badge.svg)](https://github.com/raphael-oliveira-io/Marvim/actions/workflows/tests.yml)
 
 A personal assistant that lives in Telegram and writes to an [Obsidian](https://obsidian.md) vault. Send it a text, a photo or a voice message, and it becomes a Markdown note, a reminder or a shopping list.
 
@@ -9,7 +9,7 @@ Built with C# and .NET 10. The bot speaks Portuguese, and so do the code comment
 ## What it does
 
 - **Notes.** Any text, image or photo album becomes a Markdown note in the vault's inbox. Hashtags link the note to category hubs.
-- **Reminders.** `/lembrete` schedules a reminder with quick buttons or a [date picker Mini App](https://github.com/RaphaeLogico/marvim-miniapp). Reminders that came due while the bot was off are sent when it returns.
+- **Reminders.** `/lembrete` schedules a reminder with quick buttons or a [date picker Mini App](https://github.com/raphael-oliveira-io/marvim-miniapp). Reminders that came due while the bot was off are sent when it returns.
 - **Shopping lists.** `/compras` adds items, `/lista` shows the lists with buttons to tick them off, and `/feito` closes the list.
 - **Receipts.** Send a photo or PDF with `/recibo`. AI reads it, matches it against the shopping list and records the prices paid.
 - **Voice.** A voice message is transcribed and turned into a note, a reminder or shopping items.

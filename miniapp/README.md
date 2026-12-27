@@ -7,7 +7,7 @@ Sem a URL configurada, o bot funciona como sempre, só com os atalhos (`+15m`, `
 ## Publicar no GitHub Pages
 
 O Telegram só abre Mini App em **HTTPS**, e quem baixa a página é o app do Telegram no seu aparelho. Então ela precisa estar na internet.
-Use um repositório **separado** só para a página, como o [marvim-miniapp](https://github.com/RaphaeLogico/marvim-miniapp).
+Use um repositório **separado** só para a página, como o [marvim-miniapp](https://github.com/raphael-oliveira-io/marvim-miniapp).
 
 1. No GitHub, crie um repositório **público** chamado `marvim-miniapp` (vazio).
 2. Numa pasta fora do Marvim, copie o `index.html` e publique:
